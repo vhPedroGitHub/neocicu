@@ -6,9 +6,8 @@
 //! # T-110 — versionable component schema
 //!
 //! This crate defines a **serde-stable, versioned** component contract. The
-//! goal is a schema consumers can rely on across versions; nothing here
-//! implements a netlist, expression evaluation, disk persistence, or a
-//! third-party catalog.
+//! goal is a schema consumers can rely on across versions. Connectivity
+//! lives separately in [`netlist`].
 //!
 //! ## What is in scope
 //!
@@ -38,9 +37,8 @@
 //!
 //! ## Out of scope here (do not re-add)
 //!
-//! No netlist / nets (T-112), no expression engine / SI parsing / unit
-//! arithmetic (T-111), no reading or writing files (persistence), no
-//! third-party component catalog.
+//! The component schema itself stores no connectivity, evaluates no
+//! expressions, and performs no disk I/O or catalog lookup.
 //!
 //! ## Versioning
 //!
@@ -75,7 +73,7 @@
 //!
 //! # API consumed by T-112 (netlist + nets + pins model)
 //!
-//! T-112 builds net extraction / net classes / hierarchy on, without
+//! [`netlist`] builds net extraction / net classes / hierarchy on, without
 //! breaking, these types:
 //!
 //! - **[`Pin`]** / **[`PinId`]** — stable pin identity; net endpoints are
@@ -85,17 +83,15 @@
 //! - **[`ComponentId`]** + **[`Component::reference`]** — stable instance key
 //!   for net membership vs. human designator.
 //! - **[`Component::pins`]**, **[`Component::pin`]** — pin set per instance.
-//! - **[`Model::components`]**, **[`Model::validate`]** — instance source;
-//!   uniqueness of component ids / references already enforced.
+//! - **[`Model::components`]** — instance source. [`Model::validate`] checks
+//!   the broader component schema independently of connectivity.
 //! - **[`ModelRef`]**, **[`Component::models`]** — which model a pin-bearing
-//!   instance attaches, for later netlist emission; no netlist here.
-//!
-//! Nets, wires, net classes, implicit/explicit nets, ground, and hierarchy
-//! flattening are T-112 and are not present in this crate.
+//!   instance attaches, for later model resolution by consumers.
 
 pub mod component;
 pub mod error;
 pub mod kind;
+pub mod netlist;
 pub mod parameter;
 pub mod pin;
 pub mod reference;
