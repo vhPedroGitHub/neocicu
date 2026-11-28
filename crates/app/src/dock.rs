@@ -1,0 +1,136 @@
+use eframe::egui::{self, Id, Ui, WidgetText};
+use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub(crate) enum Panel {
+    Project,
+    Workspace,
+    Inspector,
+    Activity,
+    KeyboardHelp,
+}
+
+impl Panel {
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Self::Project => "Project",
+            Self::Workspace => "Workspace",
+            Self::Inspector => "Inspector",
+            Self::Activity => "Activity",
+            Self::KeyboardHelp => "Keyboard Help",
+        }
+    }
+}
+
+pub(crate) fn default_layout() -> DockState<Panel> {
+    let mut dock = DockState::new(vec![Panel::Workspace]);
+    let tree = dock.main_surface_mut();
+    let [center, _] = tree.split_left(NodeIndex::root(), 0.78, vec![Panel::Project]);
+    let [workspace, _] = tree.split_right(center, 0.72, vec![Panel::Inspector]);
+    tree.split_below(workspace, 0.78, vec![Panel::Activity]);
+    dock
+}
+
+pub(crate) fn show_panel(dock: &mut DockState<Panel>, panel: Panel) {
+    if dock.find_tab(&panel).is_none() {
+        if let Some(workspace) = dock.find_tab(&Panel::Workspace) {
+            dock.set_focused_node_and_surface(workspace.node_path());
+        }
+        dock.push_to_focused_leaf(panel);
+    }
+    if let Some(path) = dock.find_tab(&panel) {
+        let _ = dock.set_active_tab(path);
+        dock.set_focused_node_and_surface(path.node_path());
+    }
+}
+
+pub(crate) fn draw(ui: &mut Ui, dock: &mut DockState<Panel>) {
+    DockArea::new(dock)
+        .id(Id::unique("neocicu-dock"))
+        .style(egui_dock::Style::from_egui(ui.style()))
+        .show_secondary_button_hint(false)
+        .show_leaf_close_all_buttons(false)
+        .show_leaf_collapse_buttons(false)
+        .show_inside(ui, &mut ShellTabs);
+}
+
+struct ShellTabs;
+
+impl TabViewer for ShellTabs {
+    type Tab = Panel;
+
+    fn id(&mut self, tab: &mut Panel) -> Id {
+        Id::unique(*tab)
+    }
+
+    fn title(&mut self, tab: &mut Panel) -> WidgetText {
+        tab.title().into()
+    }
+
+    fn is_closeable(&self, tab: &Panel) -> bool {
+        *tab != Panel::Workspace
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Panel) -> bool {
+        false
+    }
+
+    fn scroll_bars(&self, _tab: &Panel) -> [bool; 2] {
+        [false, true]
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Panel) {
+        egui::Frame::new()
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| match tab {
+                Panel::Workspace => {
+                    ui.heading("Welcome to Neocicu");
+                    ui.label("This is the desktop shell. Circuit editing is not available yet.");
+                    ui.add_space(8.0);
+                    ui.label("Drag tabs to rearrange panels, or drag the dividers to resize them.");
+                }
+                Panel::Project => {
+                    ui.heading("Project");
+                    ui.label("No project is open.");
+                }
+                Panel::Inspector => {
+                    ui.heading("Inspector");
+                    ui.label("Nothing is selected.");
+                }
+                Panel::Activity => {
+                    ui.heading("Activity");
+                    ui.label("No activity yet.");
+                }
+                Panel::KeyboardHelp => crate::app::keyboard_help(ui),
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn show_panel_reopens_and_activates_without_duplicates() {
+        let mut dock = default_layout();
+        let inspector = dock.find_tab(&Panel::Inspector).unwrap();
+        assert_eq!(dock.remove_tab(inspector), Some(Panel::Inspector));
+
+        show_panel(&mut dock, Panel::Inspector);
+        show_panel(&mut dock, Panel::Inspector);
+        assert_eq!(
+            dock.iter_all_tabs()
+                .filter(|(_, panel)| **panel == Panel::Inspector)
+                .count(),
+            1
+        );
+        let inspector = dock.find_tab(&Panel::Inspector).unwrap();
+        let workspace = dock.find_tab(&Panel::Workspace).unwrap();
+        assert_eq!(inspector.node_path(), workspace.node_path());
+        assert_eq!(
+            dock.leaf(inspector.node_path()).unwrap().active,
+            inspector.tab
+        );
+    }
+}
