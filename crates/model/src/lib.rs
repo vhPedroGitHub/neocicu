@@ -7,7 +7,7 @@
 //!
 //! This crate defines a **serde-stable, versioned** component contract. The
 //! goal is a schema consumers can rely on across versions. Connectivity
-//! lives separately in [`netlist`].
+//! lives separately in [`netlist`], and expression evaluation in [`units`].
 //!
 //! ## What is in scope
 //!
@@ -58,14 +58,12 @@
 //!   SI-style units ([`Unit::Ohm`], [`Unit::Farad`], [`Unit::Volt`], ...),
 //!   [`Unit::Custom`]; stable serde names; `#[non_exhaustive]`. SI prefixes
 //!   and unit arithmetic are T-111, not encoded in [`Unit`].
-//! - **[`ParameterValue`]** — concrete typed scalars today; T-111 adds
-//!   expression variants (non-breaking via `#[non_exhaustive]`) and parses
-//!   SPICE-style strings (`"1k"`, `"4k7"`, `"100n"`, `"1e-6"`) into
-//!   [`ParameterValue::Number`] + [`Unit`].
+//! - **[`ParameterValue`]** — concrete typed scalars; expression definitions
+//!   are kept separately in [`units::Parameters`] without changing serialization.
 //! - **[`Parameter`]** — `name` is the stable reference key for expressions;
 //!   `value` + `unit` are what T-111 evaluates/type-checks. Numeric values
 //!   are required finite. Component `value` scaffold string is raw input for
-//!   T-111 to parse.
+//!   callers to parse with [`units::evaluate`].
 //! - **[`Component::parameter`]** — lookup by stable parameter name.
 //! - Parameter *references* across a component graph, and `.param`-style
 //!   definitions, are T-111 on top of [`Parameter::name`] +
@@ -95,6 +93,7 @@ pub mod netlist;
 pub mod parameter;
 pub mod pin;
 pub mod reference;
+pub mod units;
 
 pub use component::{Component, ComponentId, COMPONENT_SCHEMA_VERSION};
 pub use error::ValidationError;
