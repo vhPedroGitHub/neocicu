@@ -5,6 +5,9 @@
 //! the caller using stable pin IDs; pin order, names and kinds are not used
 //! to infer polarity. See [`solve`] for the input and output contract.
 
+mod dense;
+mod sparse;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use neocicu_model::netlist::{ComponentRef, FlatNetlist, NetId};
@@ -71,6 +74,17 @@ pub enum DcError {
     NonFiniteArithmetic,
 }
 
+/// Linear-system backend used by a DC solve.
+///
+/// [`Backend::Sparse`] is the default (see [`solve`]). [`Backend::Dense`]
+/// selects the original row-major elimination so tests and benchmarks can
+/// cross-check the factorization against an independent implementation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Dense,
+    Sparse,
+}
+
 #[derive(Clone, Copy)]
 enum Device {
     Resistor(f64), // conductance, siemens
@@ -105,12 +119,39 @@ struct Branch<'a> {
 /// positive and inject at negative). Non-ground node voltages are unknowns in
 /// [`NetId`] order, then voltage-source currents in [`ComponentRef`] order.
 ///
-/// The dense baseline uses row equilibration and partial pivoting. It reports
-/// tiny pivots as singular rather than regularizing floating circuits or
-/// redundant/conflicting ideal source constraints. The pivot column is zero
-/// based in the unknown ordering above. Residuals report absolute physical
-/// equation errors; they are not a condition estimate or an accuracy guarantee.
+/// The default sparse backend builds a row-permuted `LU` factorization with
+/// scaled partial pivoting. It reports tiny pivots as singular rather than
+/// regularizing floating circuits or redundant/conflicting ideal source
+/// constraints. The pivot column is zero based in the unknown ordering above.
+/// Residuals report absolute physical equation errors; they are not a
+/// condition estimate or an accuracy guarantee. The sparse backend returns
+/// [`DcError::MatrixTooLarge`] above 250,000 unknowns or 2,000,000 matrix
+/// coordinates created by stamps and fill.
 pub fn solve(
+    netlist: &FlatNetlist<'_>,
+    terminals: &BTreeMap<ComponentRef, Terminals>,
+) -> Result<OperatingPoint, DcError> {
+    solve_with_backend(netlist, terminals, Backend::Sparse)
+}
+
+/// Solve the same DC system with an explicitly chosen backend.
+///
+/// Both backends use identical validation, stamping and residual reporting;
+/// only the linear solver differs. This entry point exists so benchmarks and
+/// independent tests can compare the sparse factorization with the dense
+/// baseline on the same inputs.
+pub fn solve_with_backend(
+    netlist: &FlatNetlist<'_>,
+    terminals: &BTreeMap<ComponentRef, Terminals>,
+    backend: Backend,
+) -> Result<OperatingPoint, DcError> {
+    match backend {
+        Backend::Dense => solve_with::<dense::Dense>(netlist, terminals),
+        Backend::Sparse => solve_with::<sparse::Sparse>(netlist, terminals),
+    }
+}
+
+fn solve_with<M: Matrix>(
     netlist: &FlatNetlist<'_>,
     terminals: &BTreeMap<ComponentRef, Terminals>,
 ) -> Result<OperatingPoint, DcError> {
@@ -128,7 +169,7 @@ pub fn solve(
         .iter()
         .map(|(id, component)| adapt(netlist, terminals, id, component))
         .collect::<Result<Vec<_>, _>>()?;
-    solve_branches(&branches)
+    solve_branches::<M>(&branches)
 }
 
 fn adapt<'a>(
@@ -201,7 +242,8 @@ fn adapt<'a>(
     })
 }
 
-fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
+/// Number the non-ground nets, then the voltage-source branch currents.
+fn index<'a>(branches: &[Branch<'a>]) -> Result<(BTreeMap<&'a NetId, usize>, usize), DcError> {
     let nodes: BTreeSet<_> = branches
         .iter()
         .flat_map(|b| [b.positive, b.negative])
@@ -216,7 +258,24 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
         .len()
         .checked_add(source_count)
         .ok_or(DcError::MatrixTooLarge)?;
-    let mut matrix = Augmented::new(n)?;
+    Ok((indices, n))
+}
+
+/// Minimal public surface shared by the dense and sparse linear solvers.
+/// `column == n` addresses the augmented right-hand side.
+trait Matrix: Sized {
+    fn new(n: usize) -> Result<Self, DcError>;
+    fn add(&mut self, row: usize, column: usize, x: f64) -> Result<(), DcError>;
+    fn solve(self) -> Result<Vec<f64>, DcError>;
+}
+
+/// Stamp MNA equations into a backend-specific matrix.
+fn stamp(
+    branches: &[Branch<'_>],
+    indices: &BTreeMap<&NetId, usize>,
+    n: usize,
+    matrix: &mut impl Matrix,
+) -> Result<(), DcError> {
     let mut source = indices.len();
     for branch in branches {
         let p = indices.get(branch.positive).copied();
@@ -225,9 +284,9 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
             Device::Resistor(g) if p != m => {
                 for (row, other) in [(p, m), (m, p)] {
                     if let Some(i) = row {
-                        matrix.add(i, i, g);
+                        matrix.add(i, i, g)?;
                         if let Some(j) = other {
-                            matrix.add(i, j, -g);
+                            matrix.add(i, j, -g)?;
                         }
                     }
                 }
@@ -235,7 +294,7 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
             Device::CurrentSource(amps) if p != m => {
                 for (row, injection) in [(p, -amps), (m, amps)] {
                     if let Some(i) = row {
-                        matrix.add(i, n, injection);
+                        matrix.add(i, n, injection)?;
                     }
                 }
             }
@@ -245,17 +304,24 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
                 if p != m {
                     for (row, sign) in [(p, 1.0), (m, -1.0)] {
                         if let Some(i) = row {
-                            matrix.add(i, source, sign);
-                            matrix.add(source, i, sign);
+                            matrix.add(i, source, sign)?;
+                            matrix.add(source, i, sign)?;
                         }
                     }
                 }
-                matrix.add(source, n, volts);
+                matrix.add(source, n, volts)?;
                 source += 1;
             }
             _ => {} // Same-net resistor/current source has no net injection.
         }
     }
+    Ok(())
+}
+
+fn solve_branches<M: Matrix>(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
+    let (indices, n) = index(branches)?;
+    let mut matrix = M::new(n)?;
+    stamp(branches, &indices, n, &mut matrix)?;
     let solved = matrix.solve()?;
     let mut node_voltages = BTreeMap::from([(NetId::Ground, 0.0)]);
     node_voltages.extend(indices.iter().map(|(&net, &i)| (net.clone(), solved[i])));
@@ -297,82 +363,5 @@ fn finite(value: f64) -> Result<f64, DcError> {
         Ok(value)
     } else {
         Err(DcError::NonFiniteArithmetic)
-    }
-}
-
-/// Row-major augmented matrix [A | b], consumed by Gaussian elimination.
-struct Augmented {
-    width: usize,
-    data: Vec<f64>,
-}
-
-impl Augmented {
-    fn new(n: usize) -> Result<Self, DcError> {
-        let width = n.checked_add(1).ok_or(DcError::MatrixTooLarge)?;
-        let size = n.checked_mul(width).ok_or(DcError::MatrixTooLarge)?;
-        let mut data = Vec::new();
-        data.try_reserve_exact(size)
-            .map_err(|_| DcError::MatrixTooLarge)?;
-        data.resize(size, 0.0);
-        Ok(Self { width, data })
-    }
-
-    fn add(&mut self, row: usize, column: usize, x: f64) {
-        self.data[row * self.width + column] += x;
-    }
-
-    fn solve(mut self) -> Result<Vec<f64>, DcError> {
-        let w = self.width;
-        let n = w - 1;
-        // Normalize by each row's largest coefficient (not the RHS). An
-        // all-zero row needs no scaling and will eventually cause a zero pivot.
-        for row in self.data.chunks_exact_mut(w) {
-            let scale = row[..n]
-                .iter()
-                .try_fold(0.0_f64, |max, &x| Ok(max.max(finite(x)?.abs())))?;
-            let divisor = if scale == 0.0 { 1.0 } else { scale };
-            for x in row {
-                *x = finite(*x / divisor)?;
-            }
-        }
-        let tolerance = f64::EPSILON * n as f64;
-        for k in 0..n {
-            let mut pivot = k;
-            for row in k + 1..n {
-                // Strict comparison keeps the first row on ties.
-                if self.data[row * w + k].abs() > self.data[pivot * w + k].abs() {
-                    pivot = row;
-                }
-            }
-            if self.data[pivot * w + k].abs() <= tolerance {
-                return Err(DcError::Singular { column: k });
-            }
-            if pivot != k {
-                for j in k..w {
-                    self.data.swap(k * w + j, pivot * w + j);
-                }
-            }
-            let (upper, lower) = self.data.split_at_mut((k + 1) * w);
-            let pivot_row = &upper[k * w..];
-            for row in lower.chunks_exact_mut(w) {
-                let factor = row[k] / pivot_row[k];
-                row[k] = 0.0;
-                if factor != 0.0 {
-                    for (x, y) in row[k + 1..].iter_mut().zip(&pivot_row[k + 1..]) {
-                        *x = finite(*x - factor * y)?;
-                    }
-                }
-            }
-        }
-        let mut x = vec![0.0; n];
-        for k in (0..n).rev() {
-            let row = &self.data[k * w..(k + 1) * w];
-            let rhs = row[k + 1..n]
-                .iter()
-                .zip(&x[k + 1..])
-                .fold(row[n], |rhs, (a, b)| rhs - a * b);
-            x[k] = finite(rhs / row[k])?;
-        }
-        Ok(x)
     }
 }
