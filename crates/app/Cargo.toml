@@ -8,6 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+neocicu-observability = { path = "../observability" }
+tracing = "=0.1.41"
 neocicu-model = { path = "../model" }
 neocicu-schematic = { path = "../schematic" }
 neocicu-sim-core = { path = "../sim-core" }

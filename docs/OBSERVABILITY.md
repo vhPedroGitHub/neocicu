@@ -1,7 +1,7 @@
 # Observability policy
 
-The CLI scaffold provides local diagnostics as described below. The remaining
-guidance applies to future implementation across the project.
+The CLI, GUI and MCP entrypoints provide local diagnostics as described below.
+The remaining guidance applies to future implementation across the project.
 
 ## Current CLI behavior
 
@@ -15,9 +15,25 @@ guidance applies to future implementation across the project.
 - Current events contain only fixed lifecycle information. Future call sites
   must not add paths, user arguments, payloads, secrets or other sensitive data.
   There is no telemetry or network transmission.
-- GUI and MCP do not yet install this subscriber or panic hook. In particular,
-  MCP stdout and diagnostic behavior are unchanged; this CLI-only work does not
-  establish project-wide observability. T-010 remains open for that scope.
+
+## GUI and MCP entrypoints
+
+- Both use the same flag, stderr, level and sanitized panic policy as the CLI.
+  Their small shared helper is independent of the CLI and application logic.
+  Their subscriber accepts only explicitly targeted entrypoint lifecycle
+  events, not third-party events that may contain sensitive data. Events must
+  remain fixed and must not include user-controlled values.
+- GUI startup errors produce a fixed stderr message and a failure exit code,
+  rather than exposing the underlying error. MCP remains a scaffold; it emits
+  its existing notices to stderr and never writes diagnostics to stdout.
+- Helper subprocess tests verify level filtering, third-party event exclusion,
+  stderr separation, and panic sanitization even with `RUST_BACKTRACE=1`.
+  MCP process tests verify verbosity, argument privacy and empty stdout.
+  The GUI shares the tested helper; its graphical startup is not exercised by
+  these tests. Dependency output outside the tracing subscriber is not controlled.
+- Real MCP transport and request handling remain planned in T-401. Future
+  implementation must preserve protocol-only stdout and apply this policy to
+  every new diagnostic and failure path; no telemetry is implemented.
 
 ## Logging
 

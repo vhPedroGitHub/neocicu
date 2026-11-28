@@ -1737,10 +1737,12 @@ dependencies = [
  "neocicu-d3",
  "neocicu-mcu",
  "neocicu-model",
+ "neocicu-observability",
  "neocicu-persistence",
  "neocicu-schematic",
  "neocicu-sim-core",
  "serde",
+ "tracing",
 ]
 
 [[package]]
@@ -1771,9 +1773,11 @@ dependencies = [
  "neocicu-d3",
  "neocicu-mcu",
  "neocicu-model",
+ "neocicu-observability",
  "neocicu-persistence",
  "neocicu-schematic",
  "neocicu-sim-core",
+ "tracing",
 ]
 
 [[package]]
@@ -1791,6 +1795,14 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "neocicu-observability"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
