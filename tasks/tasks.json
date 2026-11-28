@@ -406,7 +406,7 @@
       "track": "persistence",
       "agent": "persistence",
       "priority": "P1",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-113",
         "T-112"
