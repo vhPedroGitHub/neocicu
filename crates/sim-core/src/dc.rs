@@ -11,6 +11,10 @@ use neocicu_model::netlist::{ComponentRef, FlatNetlist, NetId};
 use neocicu_model::{Component, ComponentKind, PinId, Unit};
 use thiserror::Error;
 
+mod sparse;
+#[cfg(test)]
+mod tests;
+
 /// Ordered terminal roles for a component instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Terminals {
@@ -105,12 +109,21 @@ struct Branch<'a> {
 /// positive and inject at negative). Non-ground node voltages are unknowns in
 /// [`NetId`] order, then voltage-source currents in [`ComponentRef`] order.
 ///
-/// The dense baseline uses row equilibration and partial pivoting. It reports
+/// The sparse solver uses row equilibration and partial pivoting. It reports
 /// tiny pivots as singular rather than regularizing floating circuits or
 /// redundant/conflicting ideal source constraints. The pivot column is zero
 /// based in the unknown ordering above. Residuals report absolute physical
 /// equation errors; they are not a condition estimate or an accuracy guarantee.
+/// The solver returns [`DcError::MatrixTooLarge`] above 250,000 unknowns or
+/// 2,000,000 distinct matrix coordinates created by stamps and elimination.
 pub fn solve(
+    netlist: &FlatNetlist<'_>,
+    terminals: &BTreeMap<ComponentRef, Terminals>,
+) -> Result<OperatingPoint, DcError> {
+    solve_with::<sparse::Sparse>(netlist, terminals)
+}
+
+fn solve_with<M: Matrix>(
     netlist: &FlatNetlist<'_>,
     terminals: &BTreeMap<ComponentRef, Terminals>,
 ) -> Result<OperatingPoint, DcError> {
@@ -128,7 +141,7 @@ pub fn solve(
         .iter()
         .map(|(id, component)| adapt(netlist, terminals, id, component))
         .collect::<Result<Vec<_>, _>>()?;
-    solve_branches(&branches)
+    solve_branches::<M>(&branches)
 }
 
 fn adapt<'a>(
@@ -201,7 +214,7 @@ fn adapt<'a>(
     })
 }
 
-fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
+fn index<'a>(branches: &[Branch<'a>]) -> Result<(BTreeMap<&'a NetId, usize>, usize), DcError> {
     let nodes: BTreeSet<_> = branches
         .iter()
         .flat_map(|b| [b.positive, b.negative])
@@ -216,7 +229,21 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
         .len()
         .checked_add(source_count)
         .ok_or(DcError::MatrixTooLarge)?;
-    let mut matrix = Augmented::new(n)?;
+    Ok((indices, n))
+}
+
+trait Matrix: Sized {
+    fn new(n: usize) -> Result<Self, DcError>;
+    fn add(&mut self, row: usize, column: usize, x: f64) -> Result<(), DcError>;
+    fn solve(self) -> Result<Vec<f64>, DcError>;
+}
+
+fn stamp(
+    branches: &[Branch<'_>],
+    indices: &BTreeMap<&NetId, usize>,
+    n: usize,
+    matrix: &mut impl Matrix,
+) -> Result<(), DcError> {
     let mut source = indices.len();
     for branch in branches {
         let p = indices.get(branch.positive).copied();
@@ -225,9 +252,9 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
             Device::Resistor(g) if p != m => {
                 for (row, other) in [(p, m), (m, p)] {
                     if let Some(i) = row {
-                        matrix.add(i, i, g);
+                        matrix.add(i, i, g)?;
                         if let Some(j) = other {
-                            matrix.add(i, j, -g);
+                            matrix.add(i, j, -g)?;
                         }
                     }
                 }
@@ -235,7 +262,7 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
             Device::CurrentSource(amps) if p != m => {
                 for (row, injection) in [(p, -amps), (m, amps)] {
                     if let Some(i) = row {
-                        matrix.add(i, n, injection);
+                        matrix.add(i, n, injection)?;
                     }
                 }
             }
@@ -245,17 +272,24 @@ fn solve_branches(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
                 if p != m {
                     for (row, sign) in [(p, 1.0), (m, -1.0)] {
                         if let Some(i) = row {
-                            matrix.add(i, source, sign);
-                            matrix.add(source, i, sign);
+                            matrix.add(i, source, sign)?;
+                            matrix.add(source, i, sign)?;
                         }
                     }
                 }
-                matrix.add(source, n, volts);
+                matrix.add(source, n, volts)?;
                 source += 1;
             }
             _ => {} // Same-net resistor/current source has no net injection.
         }
     }
+    Ok(())
+}
+
+fn solve_branches<M: Matrix>(branches: &[Branch<'_>]) -> Result<OperatingPoint, DcError> {
+    let (indices, n) = index(branches)?;
+    let mut matrix = M::new(n)?;
+    stamp(branches, &indices, n, &mut matrix)?;
     let solved = matrix.solve()?;
     let mut node_voltages = BTreeMap::from([(NetId::Ground, 0.0)]);
     node_voltages.extend(indices.iter().map(|(&net, &i)| (net.clone(), solved[i])));
@@ -301,12 +335,14 @@ fn finite(value: f64) -> Result<f64, DcError> {
 }
 
 /// Row-major augmented matrix [A | b], consumed by Gaussian elimination.
+#[cfg(test)]
 struct Augmented {
     width: usize,
     data: Vec<f64>,
 }
 
-impl Augmented {
+#[cfg(test)]
+impl Matrix for Augmented {
     fn new(n: usize) -> Result<Self, DcError> {
         let width = n.checked_add(1).ok_or(DcError::MatrixTooLarge)?;
         let size = n.checked_mul(width).ok_or(DcError::MatrixTooLarge)?;
@@ -317,8 +353,9 @@ impl Augmented {
         Ok(Self { width, data })
     }
 
-    fn add(&mut self, row: usize, column: usize, x: f64) {
+    fn add(&mut self, row: usize, column: usize, x: f64) -> Result<(), DcError> {
         self.data[row * self.width + column] += x;
+        Ok(())
     }
 
     fn solve(mut self) -> Result<Vec<f64>, DcError> {

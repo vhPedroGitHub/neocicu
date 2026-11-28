@@ -3,7 +3,7 @@
 Neocicu's `sim-core` currently provides a **deterministic linear DC operating
 point** solver. Real-time mixed-signal simulation is a project goal.
 
-## Linear DC operating point (T-301, first slice)
+## Linear DC operating point (T-301)
 
 Call `neocicu_sim_core::dc::solve(&flat, &terminals)` with a T-112
 `FlatNetlist` and a `BTreeMap<ComponentRef, Terminals>` assigning the two
@@ -38,8 +38,9 @@ sources, and `e` is the vector of imposed voltages. Ground is not an
 unknown. The solver orders the remaining node voltages by `NetId` and
 appends voltage-source currents by `ComponentRef`.
 
-It solves a dense `f64` matrix with row equilibration and partial pivoting,
-taking the first row on ties. A zero or tiny pivot (at most
+It solves a sparse `f64` matrix with row equilibration and partial pivoting,
+taking the first row in the current elimination order on ties. A zero or
+tiny pivot (at most
 `N * f64::EPSILON` after scaling, where
 `N` is the number of unknowns) is reported as singular or numerically
 near-singular. No leakage is added to floating circuits and no attempt is
@@ -96,26 +97,80 @@ green test means a check that could have failed passed; nothing is faked.
 
 ## Performance
 
-The dense DC matrix uses `O(N²)` memory and Gaussian elimination takes
-`O(N³)` worst-case time for `N` unknowns. The implementation skips row
-updates when the elimination factor is zero; timings for a resistor
-ladder are not representative of heavily coupled matrices.
+The solver stores sorted sparse rows and a column-to-row index, so pivot
+search and elimination visit only rows with an entry in that column.
+Absent coefficients are implicit zeros. Elimination creates entries as
+needed; there is no fill-reducing reordering. The old dense solver remains
+as a test-only reference, not as a fallback. Keeping the original column
+order preserves the interpretation of singular pivot diagnostics, but an
+unfortunate ordering can turn sparse input into a large factor.
+
+The sparse matrix workspace is `O(N + S)`, where `S` counts the distinct
+coordinates created by assembly and fill combined (including coordinates
+later eliminated or canceled). `dc::solve` rejects more than 250,000
+unknowns or 2,000,000 such coordinates with `MatrixTooLarge`. The RHS
+and permutations are linear in `N`. Failed reservations for matrix
+storage also return `MatrixTooLarge`; these limits are not a hard
+process-memory ceiling and do not cover the input netlist, its adaptation,
+output maps, allocator overhead, or temporary reallocation. Both storage
+and elapsed time can grow substantially with fill; no real-time bound is
+implied.
 
 Run the deterministic workload in release mode:
 
 ```sh
-cargo test --release -p neocicu-sim-core --test linear_dc ladder_baseline -- --ignored --nocapture
+cargo test --release -p neocicu-sim-core --lib compare_sparse_dc -- --ignored --nocapture
 ```
 
-It builds each ladder once, checks the analytic midpoint (0.5 V) on the
-warm-up solve, then reports median time for `dc::solve`, including input
-adaptation, assembly, solve, and residuals, excluding flattening.
+The benchmark uses resistor ladders and grounded square meshes, each
+with one ideal voltage source. It reports median dense and sparse
+wall-clock time including input adaptation, stamping, elimination,
+back-substitution and residuals but excluding flattening and output
+deallocation. It checks the analytic node voltages, compares all voltages
+and currents to the dense reference, and reports residuals and matrix
+coordinate counts.
 
-Example run on Linux x86-64 (AMD Ryzen 5 5500U, Rust 1.97.0; one voltage
-source in every case): 0.160 ms at 64 non-ground nodes (31 solves),
-1.121 ms at 256 (21 solves), and 12.405 ms at 1,024 (11 solves).
-These are local measurements, not a real-time guarantee.
+Example release run on Linux x86-64 (AMD Ryzen 5 5500U, Rust 1.97.0).
+Times are medians in milliseconds; the dense matrix allocates
+`(nodes + 1) × (nodes + 2)` `f64` slots, while the sparse count below
+is structural and not a byte or RSS measurement.
 
-Sparse storage, sparse LU and symbolic reuse, and complex AC remain
-pending in T-301. GPU compute (T-316) and real-time budget reporting are
-also planned. See [architecture](ARCHITECTURE.md).
+| Circuit | Nodes | Samples | Dense (ms) | Sparse (ms) | Sparse coordinates incl. fill |
+|---|---:|---:|---:|---:|---:|
+| Ladder | 64 | 31 | 0.117 | 0.108 | 254 |
+| Ladder | 256 | 21 | 0.942 | 0.595 | 1,022 |
+| Ladder | 1,024 | 11 | 10.163 | 2.790 | 4,094 |
+| Mesh | 64 | 31 | 0.380 | 0.415 | 1,011 |
+| Mesh | 256 | 21 | 2.755 | 2.690 | 8,163 |
+| Mesh | 1,024 | 11 | 32.525 | 21.869 | 65,475 |
+
+The measured differences from dense were 0 V and 0 A across the
+benchmark cases; the largest analytical node-voltage error was
+`1.71e-13 V`, largest KCL residual `2.11e-16 A`, and KVL residuals
+were zero. The sparse path beat dense on the 1,024-node workloads, but
+was slower on the 64-node mesh in this run. These are local measurements,
+not an accuracy bound or a real-time guarantee.
+
+### Repeated topology experiment
+
+Separate topology-dependent indexing and stamp locations from numerical
+values, row scaling, pivoting and fill. The test-only prototype keeps the
+pre-pivot row structure and column incidence, clones and reloads it with
+new resistor/source values, then runs elimination from scratch. The
+benchmark times prototype setup separately and compares fresh assembly +
+solve against clone + reload + solve, both after adaptation and indexing
+and before physical residual evaluation.
+
+In the same run, for the 1,024-node ladder, pattern setup took 0.459 ms,
+and fresh vs. reloaded solves took 0.546 vs. 0.540 ms. For the 1,024-node
+mesh, setup took 1.590 ms and fresh vs. reloaded took 12.451 vs. 12.527 ms.
+The reloaded solutions matched fresh solves for every sample, but this
+experiment did not establish a speedup from pattern reuse.
+
+Any production cache would need to bind its pattern and stamp slots to
+component kinds, scoped terminals and connectivity including ground, and
+invalidate on changes to any of those. Pivot choices and factor fill can
+change even when the topology doesn't. Neither a factor pattern nor
+numeric factors are cached in `dc::solve`; the prototype is not a
+production caching API. Complex AC, GPU compute (T-316), and real-time
+budget reporting remain planned. See [architecture](ARCHITECTURE.md).
