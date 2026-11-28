@@ -74,14 +74,14 @@ def check_initial_sample(rows, sample, rc):
                     float(sample["i_r1_A"])]
         print("rc: exact t=0 sample available; comparing against expected.csv", flush=True)
     else:
-        rise = rc["transient_control"]["tstep"]
+        rise = rc["parameters"]["rise_time"]["value"]
         if not 0 < time <= rise:
             raise ValueError(f"rc: first sample {time:g} s outside (0, {rise:g}] s")
         params = rc["parameters"]
         voltage = params["V_step"]["value"]
         resistance = params["R1"]["value"]
         tau = params["tau"]["value"]
-        # ngspice substitutes TSTEP for the fixture's zero pulse rise time.
+        # Evaluate the explicitly declared linear ramp at the actual sample time.
         vin = voltage * time / rise
         vout = voltage * (time + tau * math.expm1(-time / tau)) / rise
         expected = [vin, vout, (vin - vout) / resistance]

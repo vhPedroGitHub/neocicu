@@ -43,17 +43,21 @@ funcionalidad al simulador.
 
 ### `tests/fixtures/rc/` — circuito RC serie (transitorio, `.tran`)
 
-- Netlist `rc.cir`: `V1` `PULSE(0 1 0 0 0 1 2)` (referencia analítica
-  para un escalón ideal **0→1 V en `t=0`**; ngspice usa una rampa, ver §8),
+- Netlist `rc.cir`: `V1` `PULSE(0 1 0 10u 10u 1 2)` (rampa lineal
+  **0→1 V en 10 µs**, con subida y bajada explícitas; la bajada ocurre
+  fuera de la ventana simulada),
   `R1` **1 kΩ** (`in`→`out`), `C1` **1 µF** (`out`→GND), `IC=0`, `uic` (no se
   calcula punto de operación DC; `Vc(0)=0`). Constante de tiempo
   **`τ = R·C = 1 ms`**. `.tran tstep=10us tstop=5ms tstart=0 tmax=10us uic`.
-- Referencia `expected.json` + muestras `expected.csv`. Solución analítica
-  exacta para `t ≥ 0`:
-  - `V(in, t) = 1 V`
-  - `V(out, t) = 1 - exp(-t / τ)`; `V(out,0)=0`, `V(out,τ)=0.6321205588285577`,
-    `V(out,∞)=1 V`
-  - `I(R1, t) = (Vin - V(out)) / R1 = exp(-t / τ) / R1`; `I(0⁺)=1 mA`, `I(∞)=0`
+- Referencia `expected.json` + muestras `expected.csv`, calculadas a partir de
+  la solución analítica independiente. Con `T=10 µs`, `V=1 V` y `τ=R1*C1`:
+  - Para `0 <= t <= T`: `Vin=V*t/T`,
+    `Vout=V/T*(t-τ*(1-exp(-t/τ)))`.
+  - Para `t >= T` dentro de la ventana: `Vin=V`,
+    `Vout=V-(V-Vout(T))*exp(-(t-T)/τ)`.
+  - `I(R1)=(Vin-Vout)/R1`, en sentido `in→out`. En `t=0` las tres
+    magnitudes son cero; `Vout(T)=0.004983374916805357 V`. Las dos ramas
+    son continuas en `T`. No se usa aquí la respuesta de escalón ideal.
 - Muestras analíticas en `t = 0, τ, 2τ, 3τ, 4τ, 5τ` = `0, 1, 2, 3, 4, 5 ms`;
   no se presupone que ngspice incluya exactamente esos tiempos. CSV:
   `time_s,v_in_V,v_out_V,i_r1_A`.
@@ -99,10 +103,10 @@ Cuatro niveles distintos; no mezclar:
    - **Transitorio RC:** error = **discretización temporal + convergencia**.
      Discretización `O(tmax)` en el peor caso; se reduce bajando `tmax`. La
      exponencial es suave y se muestrea con paso `10 µs` y `τ=1 ms`. Propuesto:
-     `tol_abs(V)=1e-3, tol_rel=1e-3; tol_abs(I)=1e-6, tol_rel=1e-3`; muestrear
-     lejos de la discontinuidad `t=0` (o `t=0⁺`); reducir `tmax` para apretar.
-   - Los números son **valores iniciales propuestos**, no medidos: no se ha
-     ejecutado simulador aquí; apretar tras medir contra el solver real.
+     `tol_abs(V)=1e-3, tol_rel=1e-3; tol_abs(I)=1e-6, tol_rel=1e-3`;
+     reducir `tmax` para apretar.
+   - Los números son **valores iniciales propuestos** para el solver de Neocicu,
+     aún sin medición contra este solver.
 2. **`golden_same_version`** — *golden* vs re-ejecución **misma versión** +
    misma entrada + mismos ajustes. Salida determinista ⇒ coincide salvo
    formateo. `tol_abs(V)=1e-9, tol_abs(I)=1e-12` (más laxo si el formato de
@@ -174,22 +178,15 @@ la corriente de R2 se deriva de V(out) y R2. La potencia no se compara (no
 hay tolerancia de potencia). El transitorio se interpola linealmente sin
 extrapolar. Si existe una muestra exacta `t=0`, se compara con el CSV. Si no,
 se informa explícitamente de su ausencia y se comprueba la primera muestra
-real, que debe estar en `0 < t <= tstep` (10 µs), contra la respuesta analítica
-de la rampa de ngspice en ese instante y con las mismas tolerancias. En el
-fixture, ngspice sustituye el tiempo de subida cero de `PULSE` por `tstep`:
-la entrada crece linealmente de 0 a `V_step` durante ese intervalo; para
-`tau=R1*C1`, `Vout=V_step/tstep * (t - tau*(1-exp(-t/tau)))` e
-`I(R1)=(Vin-Vout)/R1`. El manual de ngspice 46, §4.1.1, documenta `TSTEP`
-como subida por defecto y la interpolación lineal; el comportamiento para
-el cero explícito se observó con ngspice 47. No se inventa una muestra `t=0`.
+real, que debe estar en `0 < t <= rise_time` (10 µs), contra la respuesta
+analítica de la rampa declarada en ese instante y con las mismas tolerancias.
+No se inventa una muestra `t=0`; las muestras posteriores se comparan con el
+CSV. Se conservan las tolerancias previas.
 
-**Resultado observado con ngspice 47** (compilado 2026-08-19): la primera
-muestra UIC está en 0,1 µs y supera la comparación de rampa inicial, pero
-el contraste completo **falla** en 1 ms: `V(out)=0.630274427779 V`, frente a
-`0.632120558829 V`, error `0.00184613 V` y límite `0.00163212 V`. La
-referencia CSV supone un escalón ideal, mientras que ngspice aplica una rampa
-de 10 µs; esta diferencia es coherente con el resultado, pero requiere decidir
-cómo reconciliar fixture y referencia. No se han ampliado tolerancias.
+**Contraste observado:** ngspice 47 (compilado 2026-08-19) supera el
+verificador completo; la primera muestra UIC es `t=0.1 µs`, y a `1 ms`
+`V(out)=0.630274427779 V` frente a la referencia analítica
+`0.630275014940 V` (error aproximado `5.87e-7 V`).
 
 No sustituye la referencia analítica ni prueba el solver de Neocicu. Para
 afirmar un contraste registrar ejecución, versión y resultado; las tolerancias
@@ -206,9 +203,9 @@ son propuestas y una discrepancia requiere investigación, no regeneración cieg
 
 ## 10. Verificación de este cambio (T-009)
 
-- Analíticos verificados con `python3` (independiente de simulador): `V(out)`
-  `=7.5`, `I=2.5 mA`, `P=25 mW`; RC `τ=1 ms`, muestras `1-exp(-t/τ)`,
-  `exp(-t/τ)/R`, error `<1e-15`.
+- Analíticos verificados independientemente del simulador: divisor `V(out)`
+  `=7.5`, `I=2.5 mA`, `P=25 mW`; RC con las fórmulas por tramos de §3 y
+  precisión decimal de 40 dígitos. Las pruebas verifican continuidad y CSV.
 - Sin cambios en `crates/`, `Cargo.lock`, workflows ni tablero; solo
   `tests/fixtures/**` + `docs/TESTING.md`.
 - La disponibilidad y resultado de ngspice dependen del entorno de ejecución (§8).

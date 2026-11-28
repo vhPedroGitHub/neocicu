@@ -1,25 +1,25 @@
-* T-009 fixture: series RC charging, unit step response (SPICE .tran)
+* T-009 fixture: series RC charging, linear ramp response (SPICE .tran)
 *
 * Topology (ideal elements, no parasitics):
 *
-*   V1 (0 V -> 1 V step at t=0, PULSE) --- node in --- R1 (1 kOhm) --- node out --- C1 (1 uF) --- GND
+*   V1 (0 V -> 1 V over 10 us, PULSE) --- node in --- R1 (1 kOhm) --- node out --- C1 (1 uF) --- GND
 *   C1 initial condition: Vc(0) = 0, no DC operating point (SPICE `uic`).
 *
 * Analytical solution (exact for ideal elements), tau = R1*C1 = 1 ms, Vin_final = 1 V:
-*   V(in, t>=0) = 1 V
-*   V(out, t)   = 1 - exp(-t / tau)              [volts; Vc(0)=0, Vc(tau)=0.6321205588285577]
-*   I(R1, t)    = (Vin - V(out)) / R1 = exp(-t / tau) / R1   [amps; I(0+)=1 mA, I(tau)=0.3678794412 mA]
+*   Tr = 10 us; for 0 <= t <= Tr, Vin=t/Tr and Vout=(t-tau*(1-exp(-t/tau)))/Tr.
+*   For t >= Tr, Vin=1 and Vout=1-(1-Vout(Tr))*exp(-(t-Tr)/tau).
+*   I(R1,t) = (Vin-Vout)/R1, from in to out; all voltages are in volts.
 *   Vc(inf)     = 1 V,  I(inf) = 0
 *
 * Units: seconds, volts, amps, ohms, farads. SPICE suffixes: u = 1e-6, m = 1e-3 (m = milli, NOT mega).
-* Transient control: tstep=10us, tstop=5ms, tmax=10us, `uic`; fixed-step sampling
-* at t = 0, tau, 2*tau, ..., 5*tau = 0, 1ms, 2ms, 3ms, 4ms, 5ms (all multiples of tmax).
+* Transient control: tstep=10us, tstop=5ms, tmax=10us, `uic`;
+* reference times: t = 0, tau, 2*tau, ..., 5*tau.
 * Sample points: tests/fixtures/rc/expected.csv (analytic values; NOT contrasted
 * against a simulator in environments without ngspice installed).
 *
 * Contrast with ngspice (if installed): `ngspice -b tests/fixtures/rc/rc.cir`
-* Reproducibility: no randomness, fixed IC, fixed timestep, pure ASCII, LF endings.
-V1 in 0 PULSE(0 1 0 0 0 1 2)
+* Reproducibility: no randomness, fixed IC and maximum timestep, pure ASCII, LF endings.
+V1 in 0 PULSE(0 1 0 10u 10u 1 2)
 R1 in out 1k
 C1 out 0 1u IC=0
 .tran 10u 5m 0 10u uic
