@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 8
-- ⬜ todo: 69
+- ✅ done: 9
+- ⬜ todo: 68
 
 ## By phase
 
@@ -25,7 +25,7 @@ Generated from `tasks.json`. 77 tasks.
 ### Phase 1 — Core model & persistence
 
 - ⬜ todo **T-101** egui + wgpu app shell — _gui_ `P0` (deps: T-001)
-- ⬜ todo **T-110** Component model + catalog schema — _core-sim_ `P0` (deps: T-001)
+- ✅ done **T-110** Component model + catalog schema — _core-sim_ `P0` (deps: T-001)
 - ⬜ todo **T-111** Units + SI + expression engine — _core-sim_ `P0` (deps: T-110)
 - ⬜ todo **T-112** Netlist + nets + pins model — _core-sim_ `P0` (deps: T-110)
 - ⬜ todo **T-113** Persistence: .ncic format — _persistence_ `P0` (deps: T-110, T-112)
