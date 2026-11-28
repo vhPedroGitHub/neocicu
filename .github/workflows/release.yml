@@ -15,6 +15,7 @@ env:
 jobs:
   build:
     name: build (${{ matrix.name }})
+    if: startsWith(github.ref, 'refs/tags/')
     strategy:
       fail-fast: false
       matrix:
@@ -25,43 +26,57 @@ jobs:
           - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Build binaries
+        shell: bash
         run: |
+          set -euo pipefail
           cargo build --release --target ${{ matrix.target }} \
             -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
       - name: Package
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME:-v0.0.0}"
+          tag="$GITHUB_REF_NAME"
           out="dist/neocicu-${tag}-${{ matrix.name }}"
           mkdir -p "$out"
           bin_dir="target/${{ matrix.target }}/release"
           ext=""
           if [ "${{ matrix.os }}" = "windows-latest" ]; then ext=".exe"; fi
-          cp "$bin_dir/neocicu$ext" "$out/" || true
-          cp "$bin_dir/neocicu-mcp$ext" "$out/" || true
-          cp "$bin_dir/neocicu-cli$ext" "$out/" || true
+          cp "$bin_dir/neocicu$ext" "$out/"
+          cp "$bin_dir/neocicu-mcp$ext" "$out/"
+          cp "$bin_dir/neocicu-cli$ext" "$out/"
           cp LICENSE README.md "$out/"
           tar -C dist -czf "dist/neocicu-${tag}-${{ matrix.name }}.tar.gz" "neocicu-${tag}-${{ matrix.name }}"
           ls -la dist
       - name: Checksums
         shell: bash
         run: |
-          cd dist || exit 0
-          if command -v sha256sum; then sha256sum *.tar.gz > "SHA256SUMS-${{ matrix.name }}.txt"; \
-          elif command -v shasum; then shasum -a 256 *.tar.gz > "SHA256SUMS-${{ matrix.name }}.txt"; fi
-          cat "SHA256SUMS-${{ matrix.name }}.txt" 2>/dev/null || true
+          set -euo pipefail
+          cd dist
+          archive="neocicu-${GITHUB_REF_NAME}-${{ matrix.name }}.tar.gz"
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
+          else
+            shasum -a 256 "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
+          fi
+          test -s "SHA256SUMS-${{ matrix.name }}.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: neocicu-${{ matrix.name }}
-          path: dist/*.tar.gz
-          if-no-files-found: ignore
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: error
 
   release:
     name: create GitHub Release + mark tasks
@@ -80,10 +95,20 @@ jobs:
       - name: Collect artifacts
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p release-assets
-          find artifacts -name '*.tar.gz' -exec cp {} release-assets/ \; || true
-          find artifacts -name 'SHA256SUMS*' -exec cp {} release-assets/ \; || true
-          ls -la release-assets
+          for platform in linux-x86_64 windows-x86_64 macos-aarch64 macos-x86_64; do
+            archive="neocicu-${GITHUB_REF_NAME}-${platform}.tar.gz"
+            checksum="SHA256SUMS-${platform}.txt"
+            dir="artifacts/neocicu-${platform}"
+            test -s "$dir/$archive"
+            test -s "$dir/$checksum"
+            # Require exactly one entry, for the expected archive.
+            [[ $(wc -l < "$dir/$checksum") -eq 1 ]]
+            grep -Eq "^[0-9a-fA-F]{64} [ *]${archive//./\\.}$" "$dir/$checksum"
+            (cd "$dir" && sha256sum --check "$checksum")
+            cp "$dir/$archive" "$dir/$checksum" release-assets/
+          done
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
