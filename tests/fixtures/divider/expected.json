@@ -1,0 +1,64 @@
+{
+  "fixture": "divider",
+  "schema_version": 1,
+  "task": "T-009",
+  "description": "DC operating point of an ideal resistive voltage divider (SPICE .op). Analytic reference; not contrasted against a simulator in environments without ngspice.",
+  "netlist": "divider.cir",
+  "analysis": "op",
+  "units": {
+    "voltage": "V",
+    "current": "A",
+    "resistance": "Ohm",
+    "power": "W",
+    "time": "s"
+  },
+  "spice_unit_suffixes": {
+    "k": 1000.0,
+    "meg": 1000000.0,
+    "m": 0.001,
+    "u": 0.000001,
+    "n": 1e-9
+  },
+  "parameters": {
+    "V1": { "value": 10.0, "unit": "V" },
+    "R1": { "value": 1000.0, "unit": "Ohm" },
+    "R2": { "value": 3000.0, "unit": "Ohm" }
+  },
+  "analytical": {
+    "formula_V_out": "V1 * R2 / (R1 + R2)",
+    "formula_I": "V1 / (R1 + R2)",
+    "V(in)": { "value": 10.0, "unit": "V" },
+    "V(out)": { "value": 7.5, "unit": "V" },
+    "I(R1)": { "value": 0.0025, "unit": "A", "note": "conventional current flowing from node in to node out" },
+    "I(R2)": { "value": 0.0025, "unit": "A", "note": "conventional current flowing from node out to ground" },
+    "I_source": { "value": 0.0025, "unit": "A", "note": "current supplied by V1; equivalently 0.0025 A out of its positive terminal" },
+    "P_total": { "value": 0.025, "unit": "W", "note": "total dissipated power = V1^2 / (R1 + R2); not required for node-voltage goldens" }
+  },
+  "sign_conventions": {
+    "node_voltage": "voltage at named node with respect to ground node 0",
+    "resistor_current": "conventional current from first-listed terminal to second-listed terminal",
+    "voltage_source_branch_current": "SPICE reports branch current flowing INTO the positive terminal of a voltage source (ngspice i(v1) / v1#branch); a source supplying current reports a negative value. Magnitude here is 0.0025 A. Sign convention to be re-verified against each solver."
+  },
+  "tolerances": {
+    "rationale": "Reference values are exact closed-form solutions of an ideal linear circuit in IEEE-754 double precision; the only error is numerical solver/convergence error. A DC .op on a 2-unknown linear network solves a 2x2 linear system exactly up to floating-point rounding, so a converged solver should reach ~1e-12 absolute. Proposed starting tolerances are deliberately loose by 3-6 orders of magnitude to absorb convergence tolerances of a not-yet-existing solver; tighten once measured. NOT verified here: no simulator was executed in the environment producing this file.",
+    "analytic_vs_numeric": {
+      "voltage_abs": 1e-9,
+      "voltage_rel": 1e-9,
+      "current_abs": 1e-12,
+      "current_rel": 1e-9,
+      "comment": "compare numeric solver output against the analytic values above"
+    },
+    "golden_same_version": {
+      "voltage_abs": 1e-9,
+      "current_abs": 1e-12,
+      "comment": "re-running the same solver version on the same netlist with identical settings should match a stored golden to formatting precision; tighter than analytic_vs_numeric"
+    },
+    "vs_ngspice": {
+      "voltage_abs": 1e-6,
+      "voltage_rel": 1e-9,
+      "current_abs": 1e-9,
+      "current_rel": 1e-6,
+      "comment": "suggested when contrasting analytic reference against ngspice; trivial linear .op is exact in ngspice to printed precision; re-measure. NOT applied in this environment (ngspice not installed)."
+    }
+  }
+}
