@@ -25,9 +25,9 @@ funcionalidad al simulador.
 - `tests/fixtures/<nombre>/` — datos puros: netlists SPICE `.cir` + referencias
   `expected.json` / `expected.csv`. Sin `.rs`; la raíz del workspace no tiene
   `[package]`, así que cargo ignora este directorio. Nada aquí se compila.
-- Referencias **analíticas** exactas para elementos ideales; verificadas
-  independientemente con aritmética en coma flotante (doble precisión). **No**
-  se han contrastado contra ningún simulador en este entorno.
+- Referencias **analíticas** para elementos ideales; verificadas
+  independientemente con aritmética en coma flotante (doble precisión). El
+  verificador opcional siguiente permite contrastarlas con ngspice instalado.
 
 ## 3. Fixtures incluidos
 
@@ -109,8 +109,7 @@ Cuatro niveles distintos; no mezclar:
    salida trunca dígitos). Detecta **cambios**, no demuestra **corrección**.
 3. **`vs_ngspice`** — analítico vs ngspice (contraste independiente). Sugerido
    `1e-3 abs / 1e-3 rel` en `V`, `1e-6 abs / 1e-3 rel` en `A`; ajuste por
-   tolerancias de convergencia de ngspice y por `tmax`. **No aplicado en este
-   entorno** (ngspice no instalado). Ver §8.
+   tolerancias de convergencia de ngspice y por `tmax`. Ver §8.
 4. **Convergencia interna del solver** (`reltol`, `vntol`, `abstol`, `chgtol`,
    `trtol`, paso temporal) — del solver, no de estos fixtures; siguiente etapa.
 
@@ -152,46 +151,33 @@ sin validarla independientemente.
 
 ## 8. Contraste con ngspice
 
-- **Requisito:** ngspice instalado y en `PATH`. Comprobar versión:
-  `ngspice --version`. Reportar versión exacta al contrastar.
-- **Estado en este entorno:** **ngspice no está instalado**
-  (`command -v ngspice` vacío). Las referencias son **analíticas** y se han
-  verificado por cálculo independiente, **no contrastadas con ngspice**. No se
-  afirma contraste. Los comandos de abajo son la forma de hacerlo donde
-  ngspice exista; **no se han ejecutado aquí**.
-- Comandos (no ejecutados aquí):
+Requiere Python 3 estándar y ngspice en `PATH`; no instala nada ni usa red.
+Desde la raíz:
 
-  ```sh
-  ngspice --version
-  ngspice -b tests/fixtures/divider/divider.cir        # .op: tabla de nodos + corrientes de fuentes
-  ngspice -b tests/fixtures/rc/rc.cir                  # .tran: serie temporal
-  ngspice -b -o salida.log tests/fixtures/rc/rc.cir    # guardar log
-  ```
+```sh
+python3 -m unittest discover -s tests -p 'test_verify_ngspice.py'
+python3 tests/verify_ngspice.py
+```
 
-  Salida máquina, p. ej. (ngspice `.control`, no probado aquí):
+El segundo comando imprime la versión completa y devuelve **0** para contraste
+superado, **1** para error o discrepancia y **2** si falta ngspice (o se
+invoca incorrectamente). La ausencia no es una verificación superada. Los tests
+unitarios no necesitan ngspice y no constituyen un contraste real.
 
-  ```spice
-  .control
-  run
-  wrdata salida.dat v(in) v(out) i(v1)
-  .endc
-  ```
+El script solo selecciona los dos netlists versionados, sin aceptar rutas de
+usuario; copia cada uno a un directorio temporal, añade instrucciones de
+control para `wrdata` y ejecuta ngspice en batch con timeout de 30 s. No modifica
+los fixtures. Compara tensiones y corrientes del divisor con `expected.json`
+y las muestras RC con `expected.csv`, aplicando `vs_ngspice` de cada JSON.
+La corriente de la fuente se invierte para expresar corriente suministrada;
+la corriente de R2 se deriva de V(out) y R2. La potencia no se compara (no
+hay tolerancia de potencia). El transitorio se interpola linealmente sin
+extrapolar; la muestra en `t=0` se comprueba tal cual, por lo que una diferencia
+de interpretación del flanco se informa como fallo, no se oculta.
 
-- **`.op`:** imprime `V(nodo)` y corriente de rama de fuentes (`i(v1)`,
-  signo §5). Comparar `V(out)` (y `i(v1)`, magnitud 2.5 mA; signo según
-  convención SPICE de §5, re-comprobar en tu versión) contra `expected.json`,
-  tolerancia `vs_ngspice`.
-- **`.tran` RC:** extraer `V(out)`, `V(in)`, `i(v1)` en `t=0,τ,2τ,…,5τ`;
-  interpolar si la malla temporal no cae exacto; `uic`; `IC=0`. Comparar contra
-  `expected.csv`, tolerancia `vs_ngspice`. `t=0⁺` vs `t=0` en el escalón:
-  revisar fila `t=0`.
-- **Determinismo:** misma versión ngspice + misma entrada + mismos ajustes ⇒
-  mismo resultado; no hay azar en estos fixtures. Contraste con nuestro solver
-  difiere por tolerancias de convergencia y paso temporal: documentar y aplicar
-  tolerancias, no igualdad exacta.
-- **No sustituye** referencia analítica; es contraste independiente. No
-  afirmar "contrastado con ngspice" sin haberlo ejecutado y registrado versión
-  + resultados.
+No sustituye la referencia analítica ni prueba el solver de Neocicu. Para
+afirmar un contraste registrar ejecución, versión y resultado; las tolerancias
+son propuestas y una discrepancia requiere investigación, no regeneración ciega.
 
 ## 9. Regeneración de referencias
 
@@ -209,4 +195,4 @@ sin validarla independientemente.
   `exp(-t/τ)/R`, error `<1e-15`.
 - Sin cambios en `crates/`, `Cargo.lock`, workflows ni tablero; solo
   `tests/fixtures/**` + `docs/TESTING.md`.
-- **ngspice no disponible en este entorno** ⇒ sin contraste ngspice (§8).
+- La disponibilidad y resultado de ngspice dependen del entorno de ejecución (§8).
