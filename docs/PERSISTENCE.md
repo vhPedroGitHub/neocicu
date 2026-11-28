@@ -35,10 +35,20 @@ file in the same directory, writes and syncs it, then uses tempfile's persist
 operation to replace the destination. On Unix this is rename; on Windows the
 crate uses the platform replacement API, whose behavior can differ when files
 are open or on unsupported filesystems. Replacement is not promised atomic on
-all filesystems. Parent directories are not synced, so crash durability is not
-guaranteed. Replacement may change permissions and does not follow destination
-symlinks on Unix. Failed pre-replacement saves leave the original untouched;
-replacement errors are reported without claiming universal filesystem behavior.
+all filesystems. After a successful replacement (or backup creation), the
+parent directory is fsynced on Unix so the directory entry is durable across a
+crash; syncing only the file contents is not sufficient. This is a Unix-only
+operation: on non-Unix targets it is a no-op and directory durability is not
+guaranteed. Some filesystems do not support directory fsync and may reject it;
+there is no fallback that would make the entry durable. A failure of this
+final sync is returned as the distinct `Error::DurabilitySync`, which means the
+destination was *already* replaced/created but its directory entry may not
+survive a crash. It must not be interpreted as a pre-replacement failure: the
+original is no longer intact after a `save`. By contrast, failures before the
+persist step (validation, temporary-file write/sync, replacement itself) use
+the ordinary error variants (for example `Error::Invalid`, `Error::Io`) and
+leave the original untouched. Replacement may
+change permissions and does not follow destination symlinks on Unix.
 `save_backup` explicitly creates a separate caller-selected backup and refuses
 to overwrite an existing path; the caller must choose a path independent of
 the original. `load_backup` validates and returns its contents without touching

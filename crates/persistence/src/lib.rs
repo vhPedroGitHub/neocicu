@@ -27,6 +27,12 @@ pub struct Project {
 pub enum Error {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// A post-write durability sync of the parent directory failed. The file
+    /// was already replaced (or, for a backup, created), so this is *not* a
+    /// failure that leaves the original intact: the destination has changed
+    /// but its directory entry may not survive a crash or power loss.
+    #[error("parent directory durability sync failed: {0}; the destination was already updated")]
+    DurabilitySync(std::io::Error),
     #[error("invalid JSON: {0}")]
     Json(#[from] serde_json::Error),
     #[error("document exceeds {MAX_BYTES} bytes")]
@@ -333,25 +339,61 @@ pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
 }
 
 /// Replace a file using a uniquely created temporary file in the same directory.
-/// The temporary file is synced before replacement; directory durability is not guaranteed.
+/// The temporary file is synced before replacement, and on Unix the parent
+/// directory is synced afterwards so the rename is durable across a crash.
+/// A failure of that final sync is reported as [`Error::DurabilitySync`]: the
+/// destination has already been replaced, so the original contents are gone.
 pub fn save(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
     let bytes = to_vec(project)?;
-    write_file(path.as_ref(), &bytes, true, |file, bytes| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    })
+    write_file(
+        path.as_ref(),
+        &bytes,
+        true,
+        |file, bytes| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        },
+        sync_parent_dir,
+    )
 }
 
 /// Create a separate backup at an explicitly chosen, previously nonexistent path.
 ///
 /// No existing file is overwritten, and no original is modified or discovered.
-/// The caller must choose an independent path and retain it for recovery.
+/// The caller must choose an independent path and retain it for recovery. The
+/// backup file and its parent directory are synced on Unix; a final directory
+/// sync failure is reported as [`Error::DurabilitySync`] and means the backup
+/// was created but may not be durable.
 pub fn save_backup(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
     let bytes = to_vec(project)?;
-    write_file(path.as_ref(), &bytes, false, |file, bytes| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    })
+    write_file(
+        path.as_ref(),
+        &bytes,
+        false,
+        |file, bytes| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        },
+        sync_parent_dir,
+    )
+}
+
+/// Flush the parent directory entry left by a successful `persist`.
+///
+/// On Unix, fsync-ing the directory after a rename/create is what makes the
+/// entry itself durable across a crash; syncing only the file is not enough.
+/// This is a no-op on non-Unix targets, where no portable equivalent exists
+/// and directory durability is therefore not guaranteed. Filesystems that do
+/// not support directory fsync may return an error here; the caller reports it
+/// distinctly because the file operation has already taken effect.
+#[cfg(unix)]
+fn sync_parent_dir(parent: &Path) -> std::io::Result<()> {
+    std::fs::File::open(parent)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_parent_dir(_parent: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Load and validate a backup without modifying the original or the backup.
@@ -366,6 +408,7 @@ fn write_file(
     bytes: &[u8],
     replace: bool,
     write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+    sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> Result<(), Error> {
     let parent = path
         .parent()
@@ -379,6 +422,10 @@ fn write_file(
         temp.persist_noclobber(path)
             .map_err(|e| Error::Io(e.error))?;
     }
+    // `persist` has already changed the destination. Report a sync failure
+    // distinctly instead of implying a pre-replacement failure that would
+    // leave the original intact; callers can still see the new contents.
+    sync_parent(parent).map_err(Error::DurabilitySync)?;
     Ok(())
 }
 
@@ -391,12 +438,77 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("original.ncic");
         std::fs::write(&path, b"original").unwrap();
-        let result = write_file(&path, b"new", true, |file, _| {
-            file.write_all(b"partial")?;
-            Err(std::io::Error::other("injected failure"))
-        });
+        let result = write_file(
+            &path,
+            b"new",
+            true,
+            |file, _| {
+                file.write_all(b"partial")?;
+                Err(std::io::Error::other("injected failure"))
+            },
+            |_| panic!("no directory sync may run when the write failed"),
+        );
         assert!(matches!(result, Err(Error::Io(_))));
         assert_eq!(std::fs::read(path).unwrap(), b"original");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_parent_sync_after_replace_reports_replacement_happened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("original.ncic");
+        std::fs::write(&path, b"original").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = write_file(
+            &path,
+            b"replacement",
+            true,
+            |file, bytes| {
+                file.write_all(bytes)?;
+                file.sync_all()
+            },
+            |parent| {
+                assert_eq!(parent, dir.path());
+                calls.set(calls.get() + 1);
+                Err(std::io::Error::other("injected directory sync failure"))
+            },
+        );
+        assert!(matches!(result, Err(Error::DurabilitySync(_))));
+        assert_eq!(calls.get(), 1);
+        // A post-replacement sync error is distinct from a pre-replacement
+        // failure: the new contents are already at the destination.
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_parent_sync_after_backup_creation_keeps_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.ncic");
+        let backup = dir.path().join("backup.ncic");
+        std::fs::write(&original, b"original").unwrap();
+        let result = write_file(
+            &backup,
+            b"backup bytes",
+            false,
+            |file, bytes| {
+                file.write_all(bytes)?;
+                file.sync_all()
+            },
+            |_| Err(std::io::Error::other("injected directory sync failure")),
+        );
+        assert!(matches!(result, Err(Error::DurabilitySync(_))));
+        assert_eq!(std::fs::read(&original).unwrap(), b"original");
+        assert_eq!(std::fs::read(&backup).unwrap(), b"backup bytes");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_parent_directory_sync_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        // Exercises the platform helper actually used by save/save_backup;
+        // tempdirs on the CI filesystems support directory fsync.
+        sync_parent_dir(dir.path()).unwrap();
     }
 }
