@@ -3,6 +3,7 @@ use egui_dock::DockState;
 use serde::{Deserialize, Serialize};
 
 use crate::dock::{self, Panel};
+use crate::organizer::Organizer;
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
 
@@ -46,6 +47,10 @@ struct Shell {
     dock: DockState<Panel>,
     theme: ThemePreference,
     units: Units,
+    #[serde(skip)]
+    organizer: Option<Organizer>,
+    #[serde(skip)]
+    restore_organizer_focus: bool,
 }
 
 impl Default for Shell {
@@ -54,6 +59,8 @@ impl Default for Shell {
             dock: dock::default_layout(),
             theme: ThemePreference::System,
             units: Units::default(),
+            organizer: None,
+            restore_organizer_focus: false,
         }
     }
 }
@@ -69,6 +76,11 @@ impl Shell {
     fn apply(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::Show(panel) => dock::show_panel(&mut self.dock, panel),
+            Action::Organize => {
+                egui::Popup::close_all(ctx);
+                self.restore_organizer_focus = false;
+                self.organizer = Some(Organizer::new(&self.dock));
+            }
             Action::ResetLayout => self.dock = dock::default_layout(),
             Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
@@ -134,22 +146,42 @@ impl Shell {
     }
 
     fn draw(&mut self, ui: &mut Ui) {
-        for action in ACTIONS {
-            if ui.input_mut(|input| input.consume_shortcut(&action.shortcut())) {
-                self.apply(ui.ctx(), action);
+        if self.organizer.is_none() {
+            for action in ACTIONS {
+                if ui.input_mut(|input| input.consume_shortcut(&action.shortcut())) {
+                    self.apply(ui.ctx(), action);
+                }
             }
         }
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("Neocicu");
-                ui.separator();
-                for action in PANEL_ACTIONS {
-                    self.action_button(ui, action, false);
-                }
-            });
+        egui::Panel::top("menu").show(ui, |ui| {
+            if self.organizer.is_some() {
+                ui.disable();
+            }
+            self.menu(ui);
         });
+        let organizer_button = egui::Panel::top("toolbar")
+            .show(ui, |ui| {
+                if self.organizer.is_some() {
+                    ui.disable();
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("Neocicu");
+                    ui.separator();
+                    for action in PANEL_ACTIONS {
+                        self.action_button(ui, action, false);
+                    }
+                    let action = Action::Organize;
+                    let shortcut = ui.ctx().format_shortcut(&action.shortcut());
+                    let response = ui.button(action.label()).on_hover_text(shortcut);
+                    if response.clicked() {
+                        self.apply(ui.ctx(), action);
+                    }
+                    response
+                })
+                .inner
+            })
+            .inner;
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("No project open");
@@ -159,7 +191,28 @@ impl Shell {
                 ui.label(format!("UI zoom: {:.0}%", ui.ctx().zoom_factor() * 100.0));
             });
         });
-        egui::CentralPanel::default().show(ui, |ui| dock::draw(ui, &mut self.dock));
+        egui::CentralPanel::default().show(ui, |ui| {
+            if self.organizer.is_some() {
+                ui.disable();
+            }
+            dock::draw(ui, &mut self.dock);
+        });
+        if self
+            .organizer
+            .as_mut()
+            .is_some_and(|organizer| organizer.show(ui.ctx(), &mut self.dock))
+        {
+            self.organizer = None;
+            self.restore_organizer_focus = true;
+        }
+        if self.restore_organizer_focus {
+            // egui retains the modal's focus boundary for one more pass after dismissal.
+            if ui.memory(|memory| memory.top_modal_layer().is_none()) {
+                organizer_button.request_focus();
+                self.restore_organizer_focus = false;
+            }
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -176,6 +229,7 @@ impl eframe::App for Shell {
 #[derive(Clone, Copy)]
 enum Action {
     Show(Panel),
+    Organize,
     ResetLayout,
     Quit,
 }
@@ -186,11 +240,12 @@ const PANEL_ACTIONS: [Action; 4] = [
     Action::Show(Panel::Inspector),
     Action::Show(Panel::Activity),
 ];
-const ACTIONS: [Action; 7] = [
+const ACTIONS: [Action; 8] = [
     PANEL_ACTIONS[0],
     PANEL_ACTIONS[1],
     PANEL_ACTIONS[2],
     PANEL_ACTIONS[3],
+    Action::Organize,
     Action::Show(Panel::KeyboardHelp),
     Action::ResetLayout,
     Action::Quit,
@@ -200,6 +255,7 @@ impl Action {
     fn label(self) -> &'static str {
         match self {
             Self::Show(panel) => panel.title(),
+            Self::Organize => "Organize Panels",
             Self::ResetLayout => "Reset Layout",
             Self::Quit => "Quit",
         }
@@ -211,6 +267,7 @@ impl Action {
             Self::Show(Panel::Workspace) => (Modifiers::COMMAND, Key::Num2),
             Self::Show(Panel::Inspector) => (Modifiers::COMMAND, Key::Num3),
             Self::Show(Panel::Activity) => (Modifiers::COMMAND, Key::Num4),
+            Self::Organize => (Modifiers::COMMAND, Key::Num5),
             Self::Show(Panel::KeyboardHelp) => (Modifiers::NONE, Key::F1),
             Self::ResetLayout => (Modifiers::COMMAND, Key::Num9),
             Self::Quit => (Modifiers::COMMAND, Key::Q),
@@ -223,7 +280,10 @@ pub(crate) fn keyboard_help(ui: &mut Ui) {
     ui.heading("Keyboard Help");
     ui.label("Tab or Shift+Tab moves focus. Enter or Space activates the focused control.");
     ui.label("Use the arrow keys on a focused divider to resize the adjoining panels.");
-    ui.label("To redock tabs in a custom arrangement, drag them with a pointer.");
+    ui.label(
+        "Open Organize Panels to activate or close a panel, group tabs, or move a panel. \
+         Press Escape to cancel without changing the layout.",
+    );
     ui.label("UI zoom shortcuts are listed under View → UI Zoom.");
     ui.separator();
     for action in ACTIONS {
@@ -239,8 +299,9 @@ pub(crate) fn keyboard_help(ui: &mut Ui) {
 mod tests {
     use std::collections::HashMap;
 
+    use eframe::egui::accesskit::{Role, TreeUpdate};
     use eframe::App as _;
-    use egui_dock::{Node, NodeIndex};
+    use egui_dock::{Node, NodeIndex, NodePath};
 
     use super::*;
 
@@ -327,5 +388,190 @@ mod tests {
                 help_is_open
             );
         }
+    }
+
+    #[derive(Default)]
+    struct Keyboard {
+        ctx: Context,
+        shell: Shell,
+    }
+
+    impl Keyboard {
+        fn frame(&mut self, events: Vec<egui::Event>) -> TreeUpdate {
+            self.ctx.enable_accesskit();
+            let mut output = self.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1080.0, 720.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| self.shell.draw(ui),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        }
+
+        fn idle(&mut self) -> TreeUpdate {
+            self.frame(vec![])
+        }
+
+        fn press(&mut self, key: Key, modifiers: Modifiers) -> TreeUpdate {
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }]);
+            }
+            self.idle()
+        }
+
+        fn focus(tree: &TreeUpdate) -> (Role, Option<&str>) {
+            let (_, node) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+            (node.role(), node.label())
+        }
+
+        fn tab_to(&mut self, role: Role, label: &str) {
+            let mut tree = self.idle();
+            for _ in 0..32 {
+                if Self::focus(&tree) == (role, Some(label)) {
+                    return;
+                }
+                tree = self.press(Key::Tab, Modifiers::NONE);
+            }
+            panic!(
+                "Tab could not reach {role:?} {label:?}; focus was {:?}",
+                Self::focus(&tree)
+            );
+        }
+
+        fn click(&mut self, role: Role, label: &str, key: Key) -> TreeUpdate {
+            self.tab_to(role, label);
+            self.press(key, Modifiers::NONE)
+        }
+
+        fn open_organizer(&mut self) -> TreeUpdate {
+            self.press(Key::Num5, Modifiers::COMMAND)
+        }
+    }
+
+    #[test]
+    fn keyboard_groups_reorders_activates_and_splits_panels() {
+        let mut keys = Keyboard::default();
+        let tree = keys.click(Role::Button, "Organize Panels", Key::Enter);
+        assert!(tree.nodes.iter().any(|(_, node)| {
+            node.role() == Role::Dialog && node.label() == Some("Organize Panels")
+        }));
+        assert_eq!(
+            Keyboard::focus(&tree),
+            (Role::RadioButton, Some("Source: Workspace"))
+        );
+        let tree = keys.press(Key::Tab, Modifiers::SHIFT);
+        assert_eq!(
+            Keyboard::focus(&tree),
+            (Role::RadioButton, Some("Source: Project"))
+        );
+        keys.click(Role::RadioButton, "Source: Activity", Key::Space);
+        keys.click(Role::RadioButton, "Destination: Workspace", Key::Enter);
+        let tree = keys.click(Role::Button, "Group after destination tab", Key::Enter);
+        assert_eq!(
+            Keyboard::focus(&tree),
+            (Role::Button, Some("Organize Panels"))
+        );
+        let dock = &keys.shell.dock;
+        let workspace = dock.find_tab(&Panel::Workspace).unwrap();
+        let activity = dock.find_tab(&Panel::Activity).unwrap();
+        assert_eq!(workspace.node_path(), activity.node_path());
+        assert_eq!(
+            dock.leaf(workspace.node_path()).unwrap().tabs,
+            [Panel::Workspace, Panel::Activity]
+        );
+        assert_eq!(
+            dock.leaf(workspace.node_path()).unwrap().active,
+            activity.tab
+        );
+
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Destination: Workspace", Key::Space);
+        keys.click(Role::Button, "Group before destination tab", Key::Enter);
+        let dock = &keys.shell.dock;
+        let path = dock.find_tab(&Panel::Workspace).unwrap().node_path();
+        assert_eq!(
+            dock.leaf(path).unwrap().tabs,
+            [Panel::Activity, Panel::Workspace]
+        );
+
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Source: Workspace", Key::Enter);
+        keys.click(Role::Button, "Activate source panel", Key::Space);
+        let dock = &keys.shell.dock;
+        let workspace = dock.find_tab(&Panel::Workspace).unwrap();
+        assert_eq!(
+            dock.leaf(workspace.node_path()).unwrap().active,
+            workspace.tab
+        );
+
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Source: Activity", Key::Space);
+        keys.click(Role::RadioButton, "Destination: Workspace", Key::Enter);
+        keys.click(Role::Button, "Move below destination", Key::Enter);
+        let mut storage = MemoryStorage::default();
+        keys.shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+        let workspace = restored.dock.find_tab(&Panel::Workspace).unwrap();
+        let activity = restored.dock.find_tab(&Panel::Activity).unwrap();
+        let parent = NodePath::new(workspace.surface, workspace.node.parent().unwrap());
+        assert!(matches!(restored.dock[parent], Node::Vertical(_)));
+        assert_eq!(workspace.node_path(), parent.left_node());
+        assert_eq!(activity.node_path(), parent.right_node());
+        assert_eq!(restored.dock.iter_all_tabs().count(), 4);
+    }
+
+    #[test]
+    fn keyboard_cancels_and_closes_without_persisting_dialog_state() {
+        let mut keys = Keyboard::default();
+        let mut original = MemoryStorage::default();
+        keys.shell.save(&mut original);
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Source: Inspector", Key::Space);
+        keys.click(Role::RadioButton, "Destination: Workspace", Key::Enter);
+
+        let tree = keys.press(Key::Escape, Modifiers::NONE);
+        assert!(keys.shell.organizer.is_none());
+        assert_eq!(
+            Keyboard::focus(&tree),
+            (Role::Button, Some("Organize Panels"))
+        );
+        let mut cancelled = MemoryStorage::default();
+        keys.shell.save(&mut cancelled);
+        // Rendering updates transient dock geometry, so compare the design arrangement.
+        let original = Shell::load(Some(&original));
+        let cancelled = Shell::load(Some(&cancelled));
+        for panel in Panel::ALL {
+            assert_eq!(
+                original.dock.find_tab(&panel),
+                cancelled.dock.find_tab(&panel)
+            );
+        }
+
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Source: Inspector", Key::Space);
+        let mut saved_while_open = MemoryStorage::default();
+        keys.shell.save(&mut saved_while_open);
+        assert!(Shell::load(Some(&saved_while_open)).organizer.is_none());
+        keys.click(Role::Button, "Cancel panel organization", Key::Enter);
+        assert!(keys.shell.dock.find_tab(&Panel::Inspector).is_some());
+
+        keys.open_organizer();
+        keys.click(Role::RadioButton, "Source: Inspector", Key::Enter);
+        keys.click(Role::Button, "Close source panel", Key::Space);
+        assert!(keys.shell.dock.find_tab(&Panel::Inspector).is_none());
+        keys.press(Key::Num3, Modifiers::COMMAND);
+        assert!(keys.shell.dock.find_tab(&Panel::Inspector).is_some());
     }
 }

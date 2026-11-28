@@ -1,5 +1,5 @@
 use eframe::egui::{self, Id, Ui, WidgetText};
-use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
+use egui_dock::{DockArea, DockState, NodeIndex, Split, TabIndex, TabInsert, TabViewer};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -12,6 +12,14 @@ pub(crate) enum Panel {
 }
 
 impl Panel {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Project,
+        Self::Workspace,
+        Self::Inspector,
+        Self::Activity,
+        Self::KeyboardHelp,
+    ];
+
     pub(crate) const fn title(self) -> &'static str {
         match self {
             Self::Project => "Project",
@@ -20,6 +28,10 @@ impl Panel {
             Self::Activity => "Activity",
             Self::KeyboardHelp => "Keyboard Help",
         }
+    }
+
+    pub(crate) const fn can_close(self) -> bool {
+        !matches!(self, Self::Workspace)
     }
 }
 
@@ -43,6 +55,41 @@ pub(crate) fn show_panel(dock: &mut DockState<Panel>, panel: Panel) {
         let _ = dock.set_active_tab(path);
         dock.set_focused_node_and_surface(path.node_path());
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Placement {
+    Before,
+    After,
+    Split(Split),
+}
+
+pub(crate) fn move_panel(
+    dock: &mut DockState<Panel>,
+    source: Panel,
+    destination: Panel,
+    placement: Placement,
+) {
+    if source == destination {
+        return;
+    }
+    let (Some(from), Some(to)) = (dock.find_tab(&source), dock.find_tab(&destination)) else {
+        return;
+    };
+    let insert = match placement {
+        Placement::Split(direction) => TabInsert::Split(direction),
+        Placement::Before | Placement::After => {
+            // `move_tab` removes the source before inserting, shifting later tabs
+            // when reordering within the same group.
+            let shifted = from.node_path() == to.node_path() && from.tab.0 < to.tab.0;
+            let index = to.tab.0 - usize::from(shifted);
+            TabInsert::Insert(TabIndex(
+                index + usize::from(matches!(placement, Placement::After)),
+            ))
+        }
+    };
+    dock.move_tab(from, (to.node_path(), insert));
+    show_panel(dock, source);
 }
 
 pub(crate) fn draw(ui: &mut Ui, dock: &mut DockState<Panel>) {
@@ -69,7 +116,7 @@ impl TabViewer for ShellTabs {
     }
 
     fn is_closeable(&self, tab: &Panel) -> bool {
-        *tab != Panel::Workspace
+        tab.can_close()
     }
 
     fn allowed_in_windows(&self, _tab: &mut Panel) -> bool {
@@ -88,7 +135,10 @@ impl TabViewer for ShellTabs {
                     ui.heading("Welcome to Neocicu");
                     ui.label("This is the desktop shell. Circuit editing is not available yet.");
                     ui.add_space(8.0);
-                    ui.label("Drag tabs to rearrange panels, or drag the dividers to resize them.");
+                    ui.label(
+                        "Use Organize Panels or drag tabs to rearrange them. \
+                         Use the arrow keys on a focused divider or drag it to resize panels.",
+                    );
                 }
                 Panel::Project => {
                     ui.heading("Project");
