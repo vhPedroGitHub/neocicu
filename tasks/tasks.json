@@ -275,7 +275,7 @@
       "track": "model",
       "agent": "core-sim",
       "priority": "P0",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-001"
       ],
