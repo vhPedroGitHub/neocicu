@@ -95,6 +95,7 @@
 
 pub mod component;
 pub mod error;
+pub mod history;
 pub mod kind;
 pub mod parameter;
 pub mod pin;
