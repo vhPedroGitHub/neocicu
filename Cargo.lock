@@ -1812,6 +1812,8 @@ name = "neocicu-sim-core"
 version = "0.1.0"
 dependencies = [
  "neocicu-model",
+ "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
