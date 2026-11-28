@@ -7,6 +7,8 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
 ### Added
 - Supply-chain workflow: cargo-audit, cargo-deny, CycloneDX SBOM, secret
   scanning and CodeQL; release builds use `--locked` and attach the SBOM (T-811).

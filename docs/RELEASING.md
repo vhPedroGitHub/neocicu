@@ -25,9 +25,8 @@ Do not infer compatibility between these numbers: changing one does not
 automatically require changing the others. Record user-visible changes in the
 changelog and document compatibility or migration implications.
 
-`CHANGELOG.md` currently records the initial **0.1.0 scaffold**. It is a
-repository changelog draft, not evidence that a 0.1.0 release or changelog was
-published. Keep an `[Unreleased]` section for unreleased work and follow
+`CHANGELOG.md` records the published **0.1.0 scaffold** and **0.1.1 supply-chain
+hardening** releases. Keep an `[Unreleased]` section for unreleased work and follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); only move entries
 into a dated version section when preparing that release.
 
