@@ -1,0 +1,18 @@
+* Example: ideal resistive voltage divider - DC operating point (.op)
+*
+* This is a teaching copy of the canonical verification fixture at
+*   tests/fixtures/divider/divider.cir
+* It uses the same values so verify.py can check it against that fixture's
+* independently derived reference (tests/fixtures/divider/expected.json).
+*
+* Topology (ideal elements, no parasitics):
+*
+*   V1 (DC 10 V) --- node in --- R1 (1 kOhm) --- node out --- R2 (3 kOhm) --- GND (node 0)
+*
+* SPICE suffixes used below: k = 1e3, meg = 1e6, m = 1e-3, u = 1e-6, n = 1e-9.
+* Pure ASCII, LF line endings, no randomness and no initial conditions.
+V1 in 0 DC 10
+R1 in out 1k
+R2 out 0 3k
+.op
+.end

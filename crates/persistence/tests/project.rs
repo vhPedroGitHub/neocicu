@@ -119,6 +119,45 @@ fn hierarchical_roundtrip_is_deterministic_and_source_only() {
 }
 
 #[test]
+fn first_published_format_remains_readable() {
+    // Keep the input independent of the current writer so this test can
+    // detect backwards-incompatible changes when the schema evolves.
+    let v1 = br#"{
+        "format": "neocicu-project/1",
+        "root": "main",
+        "design": {
+            "custom_classes": ["supply"],
+            "sheets": {
+                "main": {
+                    "model": {"components": []},
+                    "junctions": ["supply-junction"],
+                    "ports": [],
+                    "instances": {},
+                    "wires": [],
+                    "nets": {
+                        "supply-net": {
+                            "endpoints": [{"type": "junction", "id": "supply-junction"}],
+                            "name": "VCC",
+                            "class": {"type": "custom", "id": "supply"},
+                            "ground": false
+                        }
+                    }
+                }
+            }
+        }
+    }"#;
+    let restored = from_reader(v1.as_slice()).unwrap();
+    assert_eq!(restored.root, "main");
+    assert!(restored.design.custom_classes.contains("supply"));
+    let supply = &restored.design.sheets["main"].nets["supply-net"];
+    assert_eq!(supply.name.as_deref(), Some("VCC"));
+    assert_eq!(
+        supply.endpoints,
+        [Endpoint::from(Terminal::Junction("supply-junction".into()))]
+    );
+}
+
+#[test]
 fn invalid_versions_and_graphs_are_rejected() {
     let bytes = to_vec(&project()).unwrap();
     let text = String::from_utf8(bytes).unwrap();
