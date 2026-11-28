@@ -8,12 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-neocicu-model = { path = "../model" }
-neocicu-schematic = { path = "../schematic" }
-neocicu-sim-core = { path = "../sim-core" }
-neocicu-persistence = { path = "../persistence" }
-neocicu-mcu = { path = "../mcu" }
-neocicu-d3 = { path = "../d3" }
+neocicu-observability = { path = "../observability" }
+tracing = "=0.1.41"
 
 # MCP SDK added in task T-401 (`rmcp`). Scaffold builds with no external deps.
 

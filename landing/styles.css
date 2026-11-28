@@ -79,6 +79,15 @@ h2{font-size:clamp(1.6rem,3.2vw,2.3rem);letter-spacing:-.02em;margin:0 0 14px;fo
 .card p{margin:0;color:var(--muted-foreground);font-size:.95rem}
 .card strong{color:var(--foreground)}
 
+/* Roadmap */
+.roadmap-grid{align-items:start}
+.roadmap-status{display:inline-block;margin-right:8px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);
+  font-family:var(--font-mono);font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle}
+.status-done{color:#5ee9b5;background:color-mix(in srgb,#5ee9b5 12%,transparent);border-color:color-mix(in srgb,#5ee9b5 35%,transparent)}
+.status-partial{color:#fcbb00;background:color-mix(in srgb,#fcbb00 12%,transparent);border-color:color-mix(in srgb,#fcbb00 35%,transparent)}
+.status-planned{color:#8a8f98;background:color-mix(in srgb,#8a8f98 12%,transparent)}
+.roadmap-links{margin-top:28px;font-size:.95rem}
+
 /* Code */
 .code{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;
   overflow:auto;max-width:720px;margin:28px auto 0;font-family:var(--font-mono);font-size:.86rem;color:#d7dae0}

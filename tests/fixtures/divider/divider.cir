@@ -1,0 +1,24 @@
+* T-009 fixture: resistive voltage divider (DC operating point, SPICE .op)
+*
+* Topology (ideal elements, no parasitics):
+*
+*   V1 (DC 10 V) --- node in --- R1 (1 kOhm) --- node out --- R2 (3 kOhm) --- GND (node 0)
+*
+* Analytical solution (exact for ideal elements):
+*   V(in)  = 10 V
+*   V(out) = V1 * R2 / (R1 + R2) = 10 * 3000 / 4000 = 7.5 V
+*   I(R1)  = I(R2) = I(V1)       = V1 / (R1 + R2)   = 10 / 4000 = 2.5 mA
+*   Power dissipated total       = V1^2 / (R1 + R2) = 25 mW
+*
+* Units: voltage V, current A, resistance Ohm. SPICE suffixes: k = 1e3, meg = 1e6, m = 1e-3.
+* Reference results + justified tolerances: tests/fixtures/divider/expected.json
+*
+* Reproducibility: no randomness, no initial conditions, pure ASCII, LF endings.
+* Contrast with ngspice (if installed): `ngspice -b tests/fixtures/divider/divider.cir`
+* NOTE: reference results are analytic; NOT contrasted against a simulator in
+* environments without ngspice installed.
+V1 in 0 DC 10
+R1 in out 1k
+R2 out 0 3k
+.op
+.end

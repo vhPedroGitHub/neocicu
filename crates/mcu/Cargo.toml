@@ -8,5 +8,3 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-neocicu-model = { path = "../model" }
-neocicu-sim-core = { path = "../sim-core" }

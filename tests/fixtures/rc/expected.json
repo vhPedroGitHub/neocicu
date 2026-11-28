@@ -1,0 +1,72 @@
+{
+  "fixture": "rc",
+  "schema_version": 1,
+  "task": "T-009",
+  "description": "Series RC linear-ramp charging transient (SPICE .tran), with an independent analytic reference.",
+  "netlist": "rc.cir",
+  "analysis": "tran",
+  "units": {
+    "time": "s",
+    "voltage": "V",
+    "current": "A",
+    "resistance": "Ohm",
+    "capacitance": "F"
+  },
+  "spice_unit_suffixes": {
+    "u": 1e-6,
+    "m": 0.001,
+    "k": 1000.0,
+    "n": 1e-9,
+    "comment": "SPICE 'm' is milli, not mega; mega is 'meg'."
+  },
+  "parameters": {
+    "V_step": { "value": 1.0, "unit": "V", "note": "source ramps from 0 V to this voltage over rise_time" },
+    "rise_time": { "value": 1e-5, "unit": "s", "note": "explicit PULSE rise time" },
+    "V_initial": { "value": 0.0, "unit": "V", "note": "capacitor voltage at t=0 (IC=0, uic; no DC operating point)" },
+    "R1": { "value": 1000.0, "unit": "Ohm" },
+    "C1": { "value": 1e-6, "unit": "F" },
+    "tau": { "value": 0.001, "unit": "s", "note": "time constant tau = R1 * C1 = 1 ms" }
+  },
+  "analytical": {
+    "formula_v_in": "V_step * t / rise_time for 0 <= t <= rise_time; V_step thereafter",
+    "formula_v_out": "V_step / rise_time * (t - tau * (1 - exp(-t / tau))) for 0 <= t <= rise_time; V_step - (V_step - v_out_at_rise) * exp(-(t - rise_time) / tau) thereafter",
+    "formula_i_r1": "(V_in - V_out) / R1",
+    "v_out_at_rise": { "value": 0.004983374916805357, "unit": "V" },
+    "v_out_final": { "value": 1.0, "unit": "V" },
+    "i_r1_at_0": { "value": 0.0, "unit": "A" },
+    "i_r1_final": { "value": 0.0, "unit": "A" },
+    "i_r1_column": "i_r1_A is conventional current from node in to node out; SPICE branch current of V1 has opposite sign"
+  },
+  "samples": "expected.csv",
+  "sample_times_s": [0.0, 0.001, 0.002, 0.003, 0.004, 0.005],
+  "transient_control": {
+    "tstep": 1e-5,
+    "tstop": 0.005,
+    "tstart": 0.0,
+    "tmax": 1e-5,
+    "uic": true,
+    "note": "reference includes t=0; a simulator may omit it or use a variable internal time grid."
+  },
+  "tolerances": {
+    "rationale": "Analytic samples are closed-form for ideal elements and the declared finite ramp. Numeric error includes time discretization, convergence and interpolation. These starting tolerances retain the previous values; reassess with further solver measurements.",
+    "analytic_vs_numeric": {
+      "voltage_abs": 1e-3,
+      "voltage_rel": 1e-3,
+      "current_abs": 1e-6,
+      "current_rel": 1e-3,
+      "comment": "compare solver transient output at the sample times against expected.csv"
+    },
+    "golden_same_version": {
+      "voltage_abs": 1e-9,
+      "current_abs": 1e-12,
+      "comment": "re-running the same solver version on the same netlist with identical settings (incl. tstep/tmax/uic) should match a stored golden to formatting precision"
+    },
+    "vs_ngspice": {
+      "voltage_abs": 1e-3,
+      "voltage_rel": 1e-3,
+      "current_abs": 1e-6,
+      "current_rel": 1e-3,
+      "comment": "contrast analytic samples against ngspice output at the same time points (interpolate if needed)."
+    }
+  }
+}

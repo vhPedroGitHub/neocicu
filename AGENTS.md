@@ -60,8 +60,33 @@ Optional: `cargo doc --no-deps`. Keep `cargo test --workspace` green offline
 Pick a `todo` task with `deps` done; set `in_progress`; on PR `Closes T-XXX`;
 `node scripts/sync-tasks.mjs`. Never pick `blocked`.
 
+When dispatching Orca workers for Neocicu, use `--agent opencode --model`
+with an explicit OpenAI model chosen for the task:
+
+- Routine or well-scoped work (docs, fixtures, simple fixes): `openai/gpt-6-luna`.
+- Medium-complexity work (bounded features and integrations): `openai/gpt-6.1-terra`.
+- Complex work (architecture, numerical solvers, cross-platform GUI): `openai/gpt-6.2-sol`.
+
+Follow any user override. If the selected model is unavailable, report it
+rather than silently switching providers.
+
 ## Security / honesty
 
 - Report uncertainty. Never invent SPICE parameters, datasheet numbers, or test
   results. Cite source for numeric claims. Realism must be honest about model
   limits. Never silence a failing check.
+
+## Parallel task delivery in Codex
+
+- When asked to run the queue, coordinate using the profiles in `.codex/agents/`.
+  Read the queue from `develop` or its active coordination worktree. Check
+  `git worktree list` for ongoing work before selecting ready tasks.
+- Assign one `dev` agent and one feature worktree per independent task, with up
+  to three implementation agents at a time. Reuse existing task worktrees and
+  preserve their local changes. Give each agent its task ID, acceptance criteria,
+  and worktree path. The coordinator alone updates the queue and runs
+  `node scripts/sync-tasks.mjs`.
+- Use `ui-expert` for UI design before implementation. Use `tester`, `reviewer`,
+  `circuit-expert`, or `ai-usage` for validation as relevant. Run the workspace
+  checks before handing off each task. Keep `done` for merged tasks. Use
+  `pr-coordinator` when preparing a PR against `develop`.

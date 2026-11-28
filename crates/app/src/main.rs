@@ -1,38 +1,35 @@
 //! Neocicu desktop app entry point.
 //!
-//! Scaffold: a real egui/wgpu app is wired in task T-101. For now this binary
-//! proves the workspace links against the core crates and reports version info.
+//! Application shell (task T-101): eframe/egui + wgpu window with a menu bar,
+//! toolbar, adjustable + persistent dockable panels, light/dark theming, HiDPI
+//! scaling and keyboard accessibility. This is the app shell only — not a
+//! circuit editor.
 
-fn main() {
-    println!(
-        "Neocicu {} — open-source, agent-native electronics design",
-        version()
-    );
-    println!("GUI (egui + wgpu) is added in task T-101. See tasks/ and PLAN.md.");
+mod app;
+mod dock;
+mod organizer;
 
-    // Touch the core crates so the scaffold proves cross-crate linkage.
-    let mut model = neocicu_model::Model::new("demo");
-    model.add_component("R1", neocicu_model::ComponentKind::Resistor, "1k");
-    let project = neocicu_schematic::Schematic::from_model(&model);
-    println!("scaffold components: {}", project.component_count());
-
-    let sim = neocicu_sim_core::Simulator::new();
-    println!("simulator ready: {}", sim.name());
-    println!("persistence format: {}", neocicu_persistence::FORMAT_ID);
-    println!("mcu backends: {}", neocicu_mcu::backend_count());
-    println!("3d units: {}", neocicu_d3::units_label());
-}
-
-fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::version;
-
-    #[test]
-    fn version_is_non_empty() {
-        assert!(!version().is_empty());
+fn main() -> std::process::ExitCode {
+    neocicu_observability::install_panic_hook("neocicu");
+    let level = neocicu_observability::verbosity(std::env::args_os().skip(1));
+    if neocicu_observability::init_logging(level).is_err() {
+        eprintln!("neocicu: unable to initialize local logging");
+        return std::process::ExitCode::FAILURE;
     }
+    neocicu_observability::lifecycle(tracing::Level::INFO, "app.start", "Application started");
+    neocicu_observability::lifecycle(
+        tracing::Level::DEBUG,
+        "app.shell",
+        "Application shell selected",
+    );
+    neocicu_observability::lifecycle(
+        tracing::Level::TRACE,
+        "app.ready",
+        "Application entrypoint ready",
+    );
+    if app::run().is_err() {
+        eprintln!("neocicu: unable to run application");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
 }

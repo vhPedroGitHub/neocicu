@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 8
-- ⬜ todo: 69
+- ✅ done: 13
+- ⬜ todo: 64
 
 ## By phase
 
@@ -25,10 +25,10 @@ Generated from `tasks.json`. 77 tasks.
 ### Phase 1 — Core model & persistence
 
 - ⬜ todo **T-101** egui + wgpu app shell — _gui_ `P0` (deps: T-001)
-- ⬜ todo **T-110** Component model + catalog schema — _core-sim_ `P0` (deps: T-001)
-- ⬜ todo **T-111** Units + SI + expression engine — _core-sim_ `P0` (deps: T-110)
-- ⬜ todo **T-112** Netlist + nets + pins model — _core-sim_ `P0` (deps: T-110)
-- ⬜ todo **T-113** Persistence: .ncic format — _persistence_ `P0` (deps: T-110, T-112)
+- ✅ done **T-110** Component model + catalog schema — _core-sim_ `P0` (deps: T-001)
+- ✅ done **T-111** Units + SI + expression engine — _core-sim_ `P0` (deps: T-110)
+- ✅ done **T-112** Netlist + nets + pins model — _core-sim_ `P0` (deps: T-110)
+- ✅ done **T-113** Persistence: .ncic format — _persistence_ `P0` (deps: T-110, T-112)
 - ⬜ todo **T-114** Undo/redo + transactions — _gui_ `P1` (deps: T-110)
 - ⬜ todo **T-115** Library manager + vendor import — _library_ `P1` (deps: T-110, T-113)
 - ⬜ todo **T-116** Project structure + multi-sheet + variants — _persistence_ `P1` (deps: T-113, T-112)
@@ -110,6 +110,6 @@ Generated from `tasks.json`. 77 tasks.
 - ⬜ todo **T-804** Landing downloads wired + versioning — _landing_ `P1` (deps: T-005, T-801)
 - ⬜ todo **T-810** i18n + accessibility + theming — _gui_ `P2` (deps: T-101)
 - ⬜ todo **T-811** Security review + supply chain — _security_ `P1` (deps: T-002)
-- ⬜ todo **T-812** Docs site + examples + tutorials — _docs_ `P1` (deps: T-007)
+- ✅ done **T-812** Docs site + examples + tutorials — _docs_ `P1` (deps: T-007)
 - ⬜ todo **T-813** Opt-in telemetry + crash reports — _gui_ `P2` (deps: T-811)
 
