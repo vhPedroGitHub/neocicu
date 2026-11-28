@@ -1,8 +1,23 @@
 # Observability policy
 
-This document describes expectations for future implementation; it does not
-claim that the application currently provides a logging framework, verbosity
-flag, or panic hook.
+The CLI scaffold provides local diagnostics as described below. The remaining
+guidance applies to future implementation across the project.
+
+## Current CLI behavior
+
+- Logging is disabled by default. `--verbose` enables events through DEBUG;
+  two or more occurrences enable TRACE. Flags after `--` are not interpreted.
+- Events use `tracing` and are written only to stderr, without timestamps;
+  stdout remains reserved for results. The scaffold does not echo arguments.
+- The CLI installs a panic hook that prints a fixed generic failure message to
+  stderr, even when logging is disabled. It omits the panic payload and
+  location, and does not catch the panic or turn a failure into success.
+- Current events contain only fixed lifecycle information. Future call sites
+  must not add paths, user arguments, payloads, secrets or other sensitive data.
+  There is no telemetry or network transmission.
+- GUI and MCP do not yet install this subscriber or panic hook. In particular,
+  MCP stdout and diagnostic behavior are unchanged; this CLI-only work does not
+  establish project-wide observability. T-010 remains open for that scope.
 
 ## Logging
 
