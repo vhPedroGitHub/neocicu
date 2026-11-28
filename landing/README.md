@@ -4,14 +4,17 @@ Static site, **orca.dev-style**: dark `#08090a`, surface `#0e0f11`, muted `#1a1b
 `#f7f8f8`/`#8a8f98`, border `#ffffff14`, radius 12px, **Inter** + **JetBrains Mono**.
 
 - `index.html`, `styles.css`, `app.js`, `assets/`.
-- No build step. Core content works without JS; `app.js` adds OS detection +
-  wires downloads to the latest GitHub Release (falls back to `/releases`).
-- **Downloads** per platform: Linux (AppImage/deb/rpm + portable; scaffold ships
-  `.tar.gz` now, real packaging in task T-801), Windows (`.msi`/`.exe`/portable),
-  macOS Apple Silicon + Intel (`.dmg`/`.app`). Links target `releases/latest`.
+- No build step. Core content works without JS. The product roadmap is aspirational:
+  the current `develop` branch contains an early Rust workspace and component
+  model, not a finished electronics-design application or the advertised solver,
+  MCP, MCU, or 3D workflows.
+- See the [roadmap](https://github.com/vhPedroGitHub/neocicu/blob/develop/PLAN.md),
+  [task status](https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md),
+  and [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
+  project progress and any published builds. Do not imply installers are available.
 - Deployed to **GitHub Pages** via `.github/workflows/pages.yml`.
 
 Local preview: `python3 -m http.server -d landing` or `npx serve landing`.
 
-Download URLs depend on artifact names from `.github/workflows/release.yml`.
-See tasks T-005 / T-006 / T-804.
+Release links point to GitHub Releases; available artifacts depend on published
+releases. Do not change download detection or release pipelines as part of T-005.

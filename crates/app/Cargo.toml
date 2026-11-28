@@ -8,6 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+neocicu-observability = { path = "../observability" }
+tracing = "=0.1.41"
 neocicu-model = { path = "../model" }
 neocicu-schematic = { path = "../schematic" }
 neocicu-sim-core = { path = "../sim-core" }
@@ -15,8 +17,10 @@ neocicu-persistence = { path = "../persistence" }
 neocicu-mcu = { path = "../mcu" }
 neocicu-d3 = { path = "../d3" }
 
-# Added in tasks (GUI): eframe/egui + wgpu. Kept out of the scaffold so the
-# workspace builds offline. See tasks/T-101-app-egui-wgpu.md.
+# Native wgpu backends, system DPI, and AccessKit via eframe.
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wayland", "wgpu", "x11"] }
+egui_dock = { version = "=0.22.0", features = ["serde"] }
+serde = { version = "=1.0.229", features = ["derive"] }
 
 [[bin]]
 name = "neocicu"

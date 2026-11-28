@@ -1,6 +1,39 @@
 # Releasing
 
-Semver. `vMAJOR.MINOR.PATCH`. Keep-a-changelog. Tag cut from `main`.
+## Version policy
+
+The application follows Semantic Versioning (`MAJOR.MINOR.PATCH`), with
+release tags named `vMAJOR.MINOR.PATCH`. While the project is pre-1.0, the
+`0.MINOR.PATCH` version communicates that the public API and behavior may
+still change; breaking changes should still be called out explicitly.
+
+Keep the three compatibility surfaces independent:
+
+- **Application version** identifies a Neocicu application release. Workspace
+  crate versions mirror this version unless a crate is intentionally published
+  and given its own policy.
+- **`.ncic` format version** identifies the persisted document format. It is
+  independent of the application version; incompatible format changes require
+  a format-version change and a migration or a clearly documented reason that
+  migration is unavailable.
+- **MCP schema version** identifies the MCP contract exposed by the server.
+  It is independent of both the application and file-format versions. Breaking
+  contract changes require an appropriate schema/version change and migration
+  or compatibility plan.
+
+Do not infer compatibility between these numbers: changing one does not
+automatically require changing the others. Record user-visible changes in the
+changelog and document compatibility or migration implications.
+
+`CHANGELOG.md` currently records the initial **0.1.0 scaffold**. It is a
+repository changelog draft, not evidence that a 0.1.0 release or changelog was
+published. Keep an `[Unreleased]` section for unreleased work and follow
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); only move entries
+into a dated version section when preparing that release.
+
+Tag releases from `main` only after the release PR is accepted and CI passes.
+See [Observability policy](OBSERVABILITY.md) for future logging, error, and
+privacy expectations.
 
 ## Flow
 
@@ -21,9 +54,8 @@ Semver. `vMAJOR.MINOR.PATCH`. Keep-a-changelog. Tag cut from `main`.
 
 ## Versioning
 
-- **Crate versions** mirror app version; `workspace.package.version`.
-- **File format** `.ncic` `FORMAT_ID` versioned independently + migrations.
-- **MCP schema** versioned independently.
+- Application/crate versions, `.ncic` format version, and MCP schema version
+  follow the independent policies above.
 - **MSRV** pinned in `rust-toolchain.toml` + `rust-version`.
 
 ## Artifacts (T-801)

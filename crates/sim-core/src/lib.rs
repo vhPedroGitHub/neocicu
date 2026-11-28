@@ -1,8 +1,9 @@
 //! Simulation engine.
 //!
-//! Scaffold. Real engine (tasks Phase 3): modified nodal analysis, Newton-
-//! Raphson, adaptive transient, AC, noise, Monte-Carlo, temperature,
-//! parasitics, event-driven digital, mixed-signal, real-time scheduling.
+//! Linear DC operating points are available via [`dc`]. Nonlinear, transient,
+//! AC and mixed-signal analyses are not implemented yet.
+
+pub mod dc;
 
 /// Entry point for running simulations.
 #[derive(Debug, Clone, Default)]
