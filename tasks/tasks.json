@@ -339,7 +339,7 @@
       "track": "persistence",
       "agent": "persistence",
       "priority": "P0",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-110",
         "T-112"
@@ -1642,7 +1642,7 @@
       "track": "docs",
       "agent": "docs",
       "priority": "P1",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-007"
       ],
