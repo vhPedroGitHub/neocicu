@@ -21,7 +21,7 @@ There is no modern open-source electronics tool that is **easy *and* deep**, int
 
 ## Architecture
 
-Pure-Rust Cargo workspace. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Pure-Rust Cargo workspace. See the [architecture](docs/ARCHITECTURE.md), [getting started guide](docs/GETTING-STARTED.md), and [runnable examples](examples/README.md).
 
 | Crate | Role |
 |---|---|
