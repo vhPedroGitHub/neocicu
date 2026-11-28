@@ -6,7 +6,7 @@ Digital · analog · microcontrollers — **real-time realistic simulation** + *
 [![CI](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml/badge.svg)](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> Status: **early scaffold (v0.1.0)**. See [`PLAN.md`](PLAN.md) and [`tasks/board.md`](tasks/board.md) for the roadmap. Not yet feature-complete.
+> Status: **early scaffold (v0.1.1)**. See [`PLAN.md`](PLAN.md) and [`tasks/board.md`](tasks/board.md) for the roadmap. Not yet feature-complete.
 
 ## Why Neocicu
 
