@@ -43,7 +43,8 @@ funcionalidad al simulador.
 
 ### `tests/fixtures/rc/` — circuito RC serie (transitorio, `.tran`)
 
-- Netlist `rc.cir`: `V1` `PULSE(0 1 0 0 0 1 2)` (escalón **0→1 V en `t=0`**),
+- Netlist `rc.cir`: `V1` `PULSE(0 1 0 0 0 1 2)` (referencia analítica
+  para un escalón ideal **0→1 V en `t=0`**; ngspice usa una rampa, ver §8),
   `R1` **1 kΩ** (`in`→`out`), `C1` **1 µF** (`out`→GND), `IC=0`, `uic` (no se
   calcula punto de operación DC; `Vc(0)=0`). Constante de tiempo
   **`τ = R·C = 1 ms`**. `.tran tstep=10us tstop=5ms tstart=0 tmax=10us uic`.
@@ -53,9 +54,8 @@ funcionalidad al simulador.
   - `V(out, t) = 1 - exp(-t / τ)`; `V(out,0)=0`, `V(out,τ)=0.6321205588285577`,
     `V(out,∞)=1 V`
   - `I(R1, t) = (Vin - V(out)) / R1 = exp(-t / τ) / R1`; `I(0⁺)=1 mA`, `I(∞)=0`
-- Muestras en `t = 0, τ, 2τ, 3τ, 4τ, 5τ` = `0, 1, 2, 3, 4, 5 ms` (todas
-  múltiplos exactos de `tmax`, por eso aparecen en la salida). Fila `t=0`
-  incluida; la discontinuidad en `t=0` es un *breakpoint*. CSV:
+- Muestras analíticas en `t = 0, τ, 2τ, 3τ, 4τ, 5τ` = `0, 1, 2, 3, 4, 5 ms`;
+  no se presupone que ngspice incluya exactamente esos tiempos. CSV:
   `time_s,v_in_V,v_out_V,i_r1_A`.
 
 ## 4. Unidades
@@ -172,8 +172,24 @@ y las muestras RC con `expected.csv`, aplicando `vs_ngspice` de cada JSON.
 La corriente de la fuente se invierte para expresar corriente suministrada;
 la corriente de R2 se deriva de V(out) y R2. La potencia no se compara (no
 hay tolerancia de potencia). El transitorio se interpola linealmente sin
-extrapolar; la muestra en `t=0` se comprueba tal cual, por lo que una diferencia
-de interpretación del flanco se informa como fallo, no se oculta.
+extrapolar. Si existe una muestra exacta `t=0`, se compara con el CSV. Si no,
+se informa explícitamente de su ausencia y se comprueba la primera muestra
+real, que debe estar en `0 < t <= tstep` (10 µs), contra la respuesta analítica
+de la rampa de ngspice en ese instante y con las mismas tolerancias. En el
+fixture, ngspice sustituye el tiempo de subida cero de `PULSE` por `tstep`:
+la entrada crece linealmente de 0 a `V_step` durante ese intervalo; para
+`tau=R1*C1`, `Vout=V_step/tstep * (t - tau*(1-exp(-t/tau)))` e
+`I(R1)=(Vin-Vout)/R1`. El manual de ngspice 46, §4.1.1, documenta `TSTEP`
+como subida por defecto y la interpolación lineal; el comportamiento para
+el cero explícito se observó con ngspice 47. No se inventa una muestra `t=0`.
+
+**Resultado observado con ngspice 47** (compilado 2026-08-19): la primera
+muestra UIC está en 0,1 µs y supera la comparación de rampa inicial, pero
+el contraste completo **falla** en 1 ms: `V(out)=0.630274427779 V`, frente a
+`0.632120558829 V`, error `0.00184613 V` y límite `0.00163212 V`. La
+referencia CSV supone un escalón ideal, mientras que ngspice aplica una rampa
+de 10 µs; esta diferencia es coherente con el resultado, pero requiere decidir
+cómo reconciliar fixture y referencia. No se han ampliado tolerancias.
 
 No sustituye la referencia analítica ni prueba el solver de Neocicu. Para
 afirmar un contraste registrar ejecución, versión y resultado; las tolerancias

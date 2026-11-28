@@ -1,6 +1,7 @@
 import unittest
+import json
 
-from verify_ngspice import compare, interpolate, parse_data
+from verify_ngspice import FIXTURES, check_initial_sample, compare, interpolate, parse_data
 
 
 class VerificationTests(unittest.TestCase):
@@ -28,6 +29,19 @@ class VerificationTests(unittest.TestCase):
             compare("outside", 1.1, 1.0, 0.01, 0.001)
         with self.assertRaises(ValueError):
             compare("nan", float("nan"), 1, 1, 1)
+
+    def test_missing_initial_sample_checks_ramp_and_bound(self):
+        rc = json.loads((FIXTURES / "rc" / "expected.json").read_text())
+        sample = {"v_in_V": "1", "v_out_V": "0", "i_r1_A": ".001"}
+        # Real ngspice 47 first UIC sample, not a fabricated t=0 point.
+        row = [1e-7, 0.01, 9.999000099990003e-7, -9.999000099990002e-6]
+        check_initial_sample([row], sample, rc)
+        with self.assertRaisesRegex(ValueError, "V\\(in\\)"):
+            check_initial_sample([[1e-7, 1, 0, 0]], sample, rc)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            check_initial_sample([[2e-5, 1, 0, 0]], sample, rc)
+        with self.assertRaisesRegex(ValueError, "V\\(in\\)"):
+            check_initial_sample([[0, 0, 0, 0]], sample, rc)
 
 
 if __name__ == "__main__":

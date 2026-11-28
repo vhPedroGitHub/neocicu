@@ -66,6 +66,33 @@ def check_values(label, actual, expected, tolerance):
                 tolerance[f"{kind}_abs"], tolerance[f"{kind}_rel"])
 
 
+def check_initial_sample(rows, sample, rc):
+    """Check t=0 if present, otherwise the first point of ngspice's pulse ramp."""
+    time = rows[0][0]
+    if time == 0:
+        expected = [float(sample["v_in_V"]), float(sample["v_out_V"]),
+                    float(sample["i_r1_A"])]
+        print("rc: exact t=0 sample available; comparing against expected.csv", flush=True)
+    else:
+        rise = rc["transient_control"]["tstep"]
+        if not 0 < time <= rise:
+            raise ValueError(f"rc: first sample {time:g} s outside (0, {rise:g}] s")
+        params = rc["parameters"]
+        voltage = params["V_step"]["value"]
+        resistance = params["R1"]["value"]
+        tau = params["tau"]["value"]
+        # ngspice substitutes TSTEP for the fixture's zero pulse rise time.
+        vin = voltage * time / rise
+        vout = voltage * (time + tau * math.expm1(-time / tau)) / rise
+        expected = [vin, vout, (vin - vout) / resistance]
+        print(f"rc: exact t=0 sample unavailable; first sample t={time:.12g} s "
+              f"(bound {rise:g} s), ramp analytic={expected}", flush=True)
+    actual = [rows[0][1], rows[0][2], -rows[0][3]]
+    print(f"rc: initial measured [V(in), V(out), I(R1)]={actual}", flush=True)
+    check_values(f"rc initial t={time:g}s", actual, expected,
+                 rc["tolerances"]["vs_ngspice"])
+
+
 def run_fixture(binary, name, netlist, directory):
     source = (FIXTURES / name / netlist).read_text(encoding="ascii")
     lines = source.splitlines()
@@ -110,7 +137,11 @@ def verify(binary, directory):
     rc = json.loads((FIXTURES / "rc" / "expected.json").read_text())
     rows = run_fixture(binary, "rc", "rc.cir", directory)
     with (FIXTURES / "rc" / "expected.csv").open(newline="") as file:
-        for sample in csv.DictReader(file):
+        samples = list(csv.DictReader(file))
+        if not samples or float(samples[0]["time_s"]) != 0:
+            raise ValueError("rc: expected first reference sample at t=0")
+        check_initial_sample(rows, samples[0], rc)
+        for sample in samples[1:]:
             time = float(sample["time_s"])
             vin, vout, source_current = interpolate(rows, time)
             check_values(f"rc t={time:g}s", [vin, vout, -source_current],
