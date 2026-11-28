@@ -7,6 +7,20 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-28
+
+### Added
+- Versioned, project/global scoped library catalog with exact version pinning;
+  ambiguous or duplicate entries are rejected (T-115).
+- Bounded, syntax-only KiCad `.kicad_sym`/`.kicad_mod` and SPICE `.lib`
+  importers. No parameter invention or simulation claims; unsupported
+  directives fail with byte-precise errors (T-115).
+- `docs/LIBRARIES.md` documents the supported subset and limitations.
+
+### Changed
+- Model symbol/footprint/3D/SPICE references are now catalog selections.
+  `.ncic` v1 remains unchanged.
+
 ## [0.1.1] - 2026-11-28
 
 ### Added
