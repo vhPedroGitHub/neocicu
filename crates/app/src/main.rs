@@ -7,6 +7,7 @@
 
 mod app;
 mod dock;
+mod organizer;
 
 fn main() -> eframe::Result {
     app::run()
