@@ -1,0 +1,44 @@
+# Library import and resolution
+
+The Rust API in `neocicu_persistence::library` imports KiCad and SPICE sources
+from a reader and builds a catalog from caller-selected library releases. A
+release has a scope (`Project` or `Global`), a namespace, and an exact version
+label. Register an imported file under its release label and use `Catalog::resolve`
+to look up an asset by kind and name. A component reference's `library` field
+can supply the namespace.
+
+Project matches take precedence over global matches. Include an exact version
+in `Selection` to pin a lookup to that label. The resolver returns an error
+if matching assets at the selected scope span multiple namespaces or versions.
+SPICE names are ASCII case-insensitive. KiCad and other asset names, namespaces,
+and version labels are case-sensitive. A catalog registration with duplicate
+assets fails without inserting any part of that registration.
+
+`Selection::symbol`, `Selection::footprint`, `Selection::model_3d`, and
+`Selection::spice_model` build a selection from the corresponding
+`neocicu-model` reference type, using its `library` field as the namespace.
+`spice_model` rejects non-SPICE `ModelKind`s: this catalog stores no behavioral
+or firmware assets. 3D lookups use the resource name only; the reference's
+format hint is not part of the key, so callers should check the resolved
+`Asset::Model3d` format when the format matters.
+
+Supported inputs:
+
+- KiCad 6+ `.kicad_sym` symbol libraries and `.kicad_mod` footprint files.
+  Import retains source records, including nested units, properties, graphics,
+  inherited-symbol names, and pads. Geometry interpretation and inheritance
+  expansion are left to consumers. [KiCad file formats](https://dev-docs.kicad.org/en/file-formats/)
+- Text SPICE libraries with named `.model` and `.subckt` declarations, including
+  model continuation lines and matching `.ends` delimiters. Library sections,
+  external includes, and interactive control blocks are outside the importer.
+  Import is syntax recognition only: it preserves inert text and does not
+  derive device equations, parameters, or netlists, and does not simulate any
+  model. [ngspice documentation](https://ngspice.sourceforge.io/docs.html)
+- Caller-supplied 3D bytes and their format label. The catalog does not parse
+  mesh data.
+
+Text import accepts up to 4 MiB per file and bounds KiCad nesting to 64.
+The catalog holds source assets in memory. The caller chooses which sources
+to open and how to store and reload its version selections. Import and
+resolution do not execute SPICE text, load vendor paths, or fetch libraries.
+Use sources whose license permits the intended use.

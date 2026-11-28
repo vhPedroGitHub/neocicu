@@ -1,4 +1,6 @@
 //! Versioned JSON persistence of the source design graph. See `docs/PERSISTENCE.md`.
+pub mod library;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;

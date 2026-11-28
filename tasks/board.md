@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 13
-- ⬜ todo: 64
+- ✅ done: 14
+- ⬜ todo: 63
 
 ## By phase
 
@@ -30,7 +30,7 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-112** Netlist + nets + pins model — _core-sim_ `P0` (deps: T-110)
 - ✅ done **T-113** Persistence: .ncic format — _persistence_ `P0` (deps: T-110, T-112)
 - ⬜ todo **T-114** Undo/redo + transactions — _gui_ `P1` (deps: T-110)
-- ⬜ todo **T-115** Library manager + vendor import — _library_ `P1` (deps: T-110, T-113)
+- ✅ done **T-115** Library manager + vendor import — _library_ `P1` (deps: T-110, T-113)
 - ⬜ todo **T-116** Project structure + multi-sheet + variants — _persistence_ `P1` (deps: T-113, T-112)
 
 ### Phase 2 — Schematic capture
