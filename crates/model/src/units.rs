@@ -5,7 +5,7 @@
 //! notation for `4.7k`; `R` is the RKM decimal marker without scaling.
 //! Prefixes are case-sensitive (`m` is milli, `M` mega), not SPICE's
 //! case-insensitive suffixes. Literals are dimensionless; assign a unit via
-//! [`Quantity::new`] or refer to a typed [`Parameter`](crate::Parameter).
+//! [`Quantity::new`] or refer to a typed [`Parameter`].
 //! Thus `1m` is milli, never one meter; there are no unit suffixes or implicit
 //! multiplication. Names use ASCII letters/underscore followed by ASCII
 //! alphanumerics/underscore. Expressions use `+ - * /`, unary signs and
