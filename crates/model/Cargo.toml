@@ -1,0 +1,10 @@
+[package]
+name = "neocicu-model"
+description = "Core electronic design model: components, nets, units, parameters."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]

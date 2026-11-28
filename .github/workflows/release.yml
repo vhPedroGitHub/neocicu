@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build binaries
+        run: |
+          cargo build --release --target ${{ matrix.target }} \
+            -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME:-v0.0.0}"
+          out="dist/neocicu-${tag}-${{ matrix.name }}"
+          mkdir -p "$out"
+          bin_dir="target/${{ matrix.target }}/release"
+          ext=""
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then ext=".exe"; fi
+          cp "$bin_dir/neocicu$ext" "$out/" || true
+          cp "$bin_dir/neocicu-mcp$ext" "$out/" || true
+          cp "$bin_dir/neocicu-cli$ext" "$out/" || true
+          cp LICENSE README.md "$out/"
+          tar -C dist -czf "dist/neocicu-${tag}-${{ matrix.name }}.tar.gz" "neocicu-${tag}-${{ matrix.name }}"
+          ls -la dist
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist || exit 0
+          if command -v sha256sum; then sha256sum *.tar.gz > "SHA256SUMS-${{ matrix.name }}.txt"; \
+          elif command -v shasum; then shasum -a 256 *.tar.gz > "SHA256SUMS-${{ matrix.name }}.txt"; fi
+          cat "SHA256SUMS-${{ matrix.name }}.txt" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neocicu-${{ matrix.name }}
+          path: dist/*.tar.gz
+          if-no-files-found: ignore
+
+  release:
+    name: create GitHub Release + mark tasks
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find artifacts -name '*.tar.gz' -exec cp {} release-assets/ \; || true
+          find artifacts -name 'SHA256SUMS*' -exec cp {} release-assets/ \; || true
+          ls -la release-assets
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Mark referenced tasks done
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Gather commit messages + PR titles since previous tag for T-XXX refs.
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          range="${prev:+$prev..}HEAD"
+          msgs=$(git log "$range" --pretty=format:"%s%n%b" 2>/dev/null || true)
+          echo "$msgs" | node scripts/mark-tasks.mjs - || true
+      - name: Open PR with task updates
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: chore/mark-tasks-${{ github.ref_name }}
+          base: develop
+          title: "chore(tasks): mark tasks done for ${{ github.ref_name }}"
+          body: "Automated by release. Marks `Closes T-XXX` tasks `done`."
+          commit-message: "chore(tasks): mark tasks done for ${{ github.ref_name }}"
+          add-paths: tasks/
+
+  # NOTE: signing + notarization (T-802), real packaging (T-801), auto-update
+  # (T-803), SBOM (T-811) are follow-up tasks layered onto `release-assets`.

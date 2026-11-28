@@ -1,0 +1,1680 @@
+{
+  "project": "neocicu",
+  "task_format": "see tasks/README.md",
+  "statuses": [
+    "todo",
+    "in_progress",
+    "blocked",
+    "in_review",
+    "done"
+  ],
+  "agents": [
+    "architect",
+    "core-sim",
+    "gui",
+    "schematic",
+    "library",
+    "mcu",
+    "firmware",
+    "mcp",
+    "d3",
+    "persistence",
+    "ci",
+    "release",
+    "landing",
+    "docs",
+    "qa",
+    "security"
+  ],
+  "tasks": [
+    {
+      "id": "T-001",
+      "title": "Bootstrap Rust workspace + scaffold",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "architect",
+      "priority": "P0",
+      "status": "done",
+      "deps": [],
+      "area": [
+        "Cargo.toml",
+        "crates/*"
+      ],
+      "description": "Cross-platform pure-Rust workspace with crates app/model/schematic/sim-core/persistence/mcu/d3/mcp-server/cli; builds with zero external deps.",
+      "acceptance": [
+        "cargo test --workspace green",
+        "workspace members compile",
+        "MIT license + gitignore + rust-toolchain"
+      ]
+    },
+    {
+      "id": "T-002",
+      "title": "CI pipeline (fmt, clippy, test matrix, build, docs)",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "ci",
+      "priority": "P0",
+      "status": "done",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        ".github/workflows/ci.yml"
+      ],
+      "description": "GitHub Actions on PR + push to main/develop: fmt check, clippy -D warnings, cargo test on linux/windows/macos, release build per platform, cargo doc, cache.",
+      "acceptance": [
+        "green on a clean PR",
+        "matrix linux+windows+macos",
+        "fail on warnings"
+      ]
+    },
+    {
+      "id": "T-003",
+      "title": "Git flow + branch protection + PR/issue templates",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "ci",
+      "priority": "P0",
+      "status": "done",
+      "deps": [
+        "T-002"
+      ],
+      "area": [
+        "docs/GIT-FLOW.md",
+        ".github/*"
+      ],
+      "description": "main + develop + feature/* + release/* + hotfix/*; merge via PR only; conventional commits; protected main.",
+      "acceptance": [
+        "docs/GIT-FLOW.md",
+        "PR template",
+        "issue templates",
+        "CODEOWNERS",
+        "protection commands documented"
+      ]
+    },
+    {
+      "id": "T-004",
+      "title": "Release pipeline + mark tasks",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "release",
+      "priority": "P0",
+      "status": "done",
+      "deps": [
+        "T-002",
+        "T-003"
+      ],
+      "area": [
+        ".github/workflows/release.yml",
+        "scripts/mark-tasks.mjs"
+      ],
+      "description": "On tag vX.Y.Z: build artifacts per platform, create GitHub Release, generate notes from merged PRs + task refs, mark referenced tasks done (T-XXX) via PR.",
+      "acceptance": [
+        "artifacts attached",
+        "changelog generated",
+        "tasks marked done in tasks.json + cards",
+        "idempotent"
+      ]
+    },
+    {
+      "id": "T-005",
+      "title": "Landing page (orca.dev style) + downloads",
+      "phase": 0,
+      "track": "landing",
+      "agent": "landing",
+      "priority": "P1",
+      "status": "done",
+      "deps": [
+        "T-004"
+      ],
+      "area": [
+        "landing/"
+      ],
+      "description": "Static responsive landing: dark #08090a, surface #0e0f11, Inter + JetBrains Mono, hero, features, agent/MCP, 3D, real-time sim, microcontrollers, comparison, FAQ, downloads (Linux/Windows/macOS arm64+x86) wired to GitHub Releases.",
+      "acceptance": [
+        "renders offline",
+        "download links per platform",
+        "accessible",
+        "no JS required for core content"
+      ]
+    },
+    {
+      "id": "T-006",
+      "title": "GitHub Pages deploy for landing",
+      "phase": 0,
+      "track": "landing",
+      "agent": "ci",
+      "priority": "P1",
+      "status": "done",
+      "deps": [
+        "T-005"
+      ],
+      "area": [
+        ".github/workflows/pages.yml"
+      ],
+      "description": "Deploy landing/ to GitHub Pages on push to main.",
+      "acceptance": [
+        "site live at Pages URL",
+        "CNAME-ready"
+      ]
+    },
+    {
+      "id": "T-007",
+      "title": "Public repo + README + CONTRIBUTING + CoC + SECURITY",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "docs",
+      "priority": "P0",
+      "status": "done",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "README.md",
+        "CONTRIBUTING.md",
+        "CODE_OF_CONDUCT.md",
+        "SECURITY.md",
+        "AGENTS.md"
+      ],
+      "description": "Polished public-repo docs; agent instructions in AGENTS.md.",
+      "acceptance": [
+        "README with badges + screenshots placeholders + quickstart",
+        "AGENTS.md verification commands"
+      ]
+    },
+    {
+      "id": "T-008",
+      "title": "rustfmt + clippy config + MSRV",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "ci",
+      "priority": "P1",
+      "status": "done",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "rustfmt.toml",
+        "clippy.toml",
+        "rust-toolchain.toml"
+      ],
+      "description": "Formatting + lint baseline; cargo fmt --check; MSRV pinned.",
+      "acceptance": [
+        "fmt clean",
+        "clippy clean"
+      ]
+    },
+    {
+      "id": "T-009",
+      "title": "Testing infrastructure",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "qa",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "crates/*/tests",
+        "tests/"
+      ],
+      "description": "Unit + integration + property (proptest) + golden-file + SPICE-corpus tests; CI-gated.",
+      "acceptance": [
+        "property tests for solver",
+        "golden netlists",
+        "coverage report"
+      ]
+    },
+    {
+      "id": "T-010",
+      "title": "Observability + versioning + semver",
+      "phase": 0,
+      "track": "foundations",
+      "agent": "ci",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "docs/RELEASING.md"
+      ],
+      "description": "tracing logging, --verbose, panic hook, semver policy, changelog (keep-a-changelog).",
+      "acceptance": [
+        "CHANGELOG.md",
+        "logging",
+        "semver documented"
+      ]
+    },
+    {
+      "id": "T-101",
+      "title": "egui + wgpu app shell",
+      "phase": 1,
+      "track": "gui",
+      "agent": "gui",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "crates/app"
+      ],
+      "description": "Cross-platform pure-Rust GUI (eframe/egui + wgpu): docking, panels, toolbar, menu, theme, units display, HiDPI, accessibility.",
+      "acceptance": [
+        "runs on linux/windows/macos",
+        "dark/light theme",
+        "layout persistence"
+      ]
+    },
+    {
+      "id": "T-110",
+      "title": "Component model + catalog schema",
+      "phase": 1,
+      "track": "model",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-001"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "ComponentKind, pins, params, models, symbol+footprint+3D refs; serde-stable; extensible.",
+      "acceptance": [
+        "round-trip serde",
+        "params with units",
+        "model attach"
+      ]
+    },
+    {
+      "id": "T-111",
+      "title": "Units + SI + expression engine",
+      "phase": 1,
+      "track": "model",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-110"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "SI prefixes, engineering notation, RKM, expressions, parameter references, .param equivalents.",
+      "acceptance": [
+        "'1k','100n','4k7','1e-6' parse",
+        "expressions evaluate",
+        "unit safety"
+      ]
+    },
+    {
+      "id": "T-112",
+      "title": "Netlist + nets + pins model",
+      "phase": 1,
+      "track": "model",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-110"
+      ],
+      "area": [
+        "crates/model",
+        "crates/schematic"
+      ],
+      "description": "Nets, nodes, pins, net classes, implicit/explicit nets, ground, hierarchy flattening.",
+      "acceptance": [
+        "net extraction",
+        "net classes",
+        "flatten hierarchy"
+      ]
+    },
+    {
+      "id": "T-113",
+      "title": "Persistence: .ncic format",
+      "phase": 1,
+      "track": "persistence",
+      "agent": "persistence",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-110",
+        "T-112"
+      ],
+      "area": [
+        "crates/persistence"
+      ],
+      "description": "Versioned JSON (and optional binary), schema + migrations, atomic save, backups, crash recovery.",
+      "acceptance": [
+        "FORMAT_ID versioned",
+        "migration test",
+        "round-trip",
+        "atomic write"
+      ]
+    },
+    {
+      "id": "T-114",
+      "title": "Undo/redo + transactions",
+      "phase": 1,
+      "track": "model",
+      "agent": "gui",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-110"
+      ],
+      "area": [
+        "crates/model",
+        "crates/app"
+      ],
+      "description": "Command-pattern history, transactions, coalescing, macros; also exposed to MCP.",
+      "acceptance": [
+        "undo/redo correctness",
+        "transaction atomicity"
+      ]
+    },
+    {
+      "id": "T-115",
+      "title": "Library manager + vendor import",
+      "phase": 1,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-110",
+        "T-113"
+      ],
+      "area": [
+        "crates/persistence",
+        "crates/model"
+      ],
+      "description": "Symbol/footprint/3D/spice libraries; global+project libs; import KiCad + SPICE; version pinning.",
+      "acceptance": [
+        "KiCad import",
+        "SPICE .lib import",
+        "library resolution"
+      ]
+    },
+    {
+      "id": "T-116",
+      "title": "Project structure + multi-sheet + variants",
+      "phase": 1,
+      "track": "persistence",
+      "agent": "persistence",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-113",
+        "T-112"
+      ],
+      "area": [
+        "crates/persistence"
+      ],
+      "description": "Project dirs, sheets, reuse blocks, assembly variants, BOM groups.",
+      "acceptance": [
+        "multi-sheet project",
+        "variants"
+      ]
+    },
+    {
+      "id": "T-201",
+      "title": "Schematic editor canvas",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-101",
+        "T-110"
+      ],
+      "area": [
+        "crates/app",
+        "crates/schematic"
+      ],
+      "description": "Pan/zoom, grid, snap, select, marquee, rubber-band, keyboard, context menus, copy/paste, align/distribute.",
+      "acceptance": [
+        "smooth 60fps",
+        "snap",
+        "multi-select"
+      ]
+    },
+    {
+      "id": "T-202",
+      "title": "Symbol library + custom symbols",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-201",
+        "T-115"
+      ],
+      "area": [
+        "crates/schematic"
+      ],
+      "description": "Built-in symbol set + symbol editor + pins + variants.",
+      "acceptance": [
+        "symbol editor",
+        "search",
+        "place"
+      ]
+    },
+    {
+      "id": "T-203",
+      "title": "Wiring + net labels + buses + junctions",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-201",
+        "T-112"
+      ],
+      "area": [
+        "crates/schematic"
+      ],
+      "description": "Wire routing, auto-junction, net labels, globals, power symbols, buses + bus entries, no-connect.",
+      "acceptance": [
+        "correct net extraction",
+        "buses"
+      ]
+    },
+    {
+      "id": "T-204",
+      "title": "Hierarchical sheets + reuse",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-203",
+        "T-116"
+      ],
+      "area": [
+        "crates/schematic"
+      ],
+      "description": "Hierarchical sheets, sheet pins, reused blocks, parameters.",
+      "acceptance": [
+        "flatten correct",
+        "sheet pins"
+      ]
+    },
+    {
+      "id": "T-205",
+      "title": "ERC engine",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-203",
+        "T-112"
+      ],
+      "area": [
+        "crates/schematic"
+      ],
+      "description": "Electrical rules: unconnected, conflicting drivers, power not driven, output-output, missing decoupling, etc.; severity + waivers.",
+      "acceptance": [
+        "rule set",
+        "waivers",
+        "report export"
+      ]
+    },
+    {
+      "id": "T-206",
+      "title": "Annotations + fields + BOM",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-201",
+        "T-110"
+      ],
+      "area": [
+        "crates/schematic",
+        "crates/app"
+      ],
+      "description": "Reference numbering, fields, part numbers, BOM export, DNP, assembly variants.",
+      "acceptance": [
+        "annotate",
+        "BOM CSV",
+        "DNP"
+      ]
+    },
+    {
+      "id": "T-207",
+      "title": "Exports (SPICE netlist, KiCad, SVG/PNG/PDF)",
+      "phase": 2,
+      "track": "schematic",
+      "agent": "schematic",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-203"
+      ],
+      "area": [
+        "crates/schematic",
+        "crates/cli"
+      ],
+      "description": "Emit SPICE netlist, KiCad, IPC-2581 stub, vector/raster render.",
+      "acceptance": [
+        "SPICE netlist valid",
+        "SVG/PDF export"
+      ]
+    },
+    {
+      "id": "T-301",
+      "title": "MNA linear solver + sparse + LU",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-112"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Modified nodal analysis, sparse matrices, LU/KLU-style factorization, pivoting, complex AC, reuse symbolic.",
+      "acceptance": [
+        "linear circuits solved",
+        "stable",
+        "benchmarked"
+      ]
+    },
+    {
+      "id": "T-302",
+      "title": "Nonlinear Newton-Raphson + device models",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-301"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Newton-Raphson, convergence aids (gmin stepping, source stepping, damping, continuation); diode/BJT/MOSFET/JFET models; companion models.",
+      "acceptance": [
+        "convergence on hard circuits",
+        "models match SPICE reference"
+      ]
+    },
+    {
+      "id": "T-303",
+      "title": "Adaptive transient + event detection + stiff",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-302"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Adaptive timestep, LTE control, trapezoidal/gear, breakpoint handling, discontinuity events, stiff solvers.",
+      "acceptance": [
+        "accurate transient",
+        "event breakpoints",
+        "real-time feasible"
+      ]
+    },
+    {
+      "id": "T-304",
+      "title": "AC analysis + sweep + Bode",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-302"
+      ],
+      "area": [
+        "crates/sim-core",
+        "crates/app"
+      ],
+      "description": "Small-signal AC, freq sweep, magnitude/phase, Bode, stability margins.",
+      "acceptance": [
+        "AC correct",
+        "Bode plot"
+      ]
+    },
+    {
+      "id": "T-305",
+      "title": "DC op + sweep + sensitivity",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-302"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Operating point, DC sweep, parameter sensitivity, pole-zero.",
+      "acceptance": [
+        "op point",
+        "sweep",
+        "sensitivity"
+      ]
+    },
+    {
+      "id": "T-306",
+      "title": "Noise + Monte-Carlo + tolerance + worst-case",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-302",
+        "T-304"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Thermal/flicker noise, noise figure, Monte-Carlo, tolerance, worst-case corners, mismatch, process variation, yield.",
+      "acceptance": [
+        "noise analysis",
+        "MC stats",
+        "corners",
+        "yield"
+      ]
+    },
+    {
+      "id": "T-307",
+      "title": "Temperature + thermal coupling + drift + aging",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-302"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Temp coefficients, self-heating, thermal network, drift, aging, hot/cold corners.",
+      "acceptance": [
+        "temp sweep",
+        "thermal coupling",
+        "aging"
+      ]
+    },
+    {
+      "id": "T-308",
+      "title": "Parasitics + ESR/ESL + PCB extract + EMI",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-301",
+        "T-112"
+      ],
+      "area": [
+        "crates/sim-core",
+        "crates/d3"
+      ],
+      "description": "Parasitic R/L/C, ESR/ESL, skin effect, trace inductance, ground bounce, crosstalk, EMI/EMC, power integrity; extract from layout.",
+      "acceptance": [
+        "parasitic model",
+        "crosstalk",
+        "PI"
+      ]
+    },
+    {
+      "id": "T-309",
+      "title": "Digital event-driven + timing + X/Z",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-301"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "4-state (0/1/X/Z) event-driven logic, gate delays, setup/hold, timing checks, contends; Verilog-AMS-ish hooks.",
+      "acceptance": [
+        "digital correct",
+        "timing checks",
+        "X propagation"
+      ]
+    },
+    {
+      "id": "T-310",
+      "title": "Mixed-signal co-sim + real-time",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-303",
+        "T-309"
+      ],
+      "area": [
+        "crates/sim-core",
+        "crates/mcu"
+      ],
+      "description": "Analog/digital boundary sync, real-time scheduling, wall-clock pacing, deterministic replay.",
+      "acceptance": [
+        "mixed-signal",
+        "real-time pacing",
+        "reproducible"
+      ]
+    },
+    {
+      "id": "T-311",
+      "title": "Virtual meters + scopes + analyzers",
+      "phase": 3,
+      "track": "sim",
+      "agent": "gui",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-310",
+        "T-101"
+      ],
+      "area": [
+        "crates/app",
+        "crates/sim-core"
+      ],
+      "description": "Multimeter, oscilloscope, spectrum, logic, network analyzer, power meter, LCR; probes; measurement cursors; FFT.",
+      "acceptance": [
+        "live probes",
+        "measurements",
+        "FFT"
+      ]
+    },
+    {
+      "id": "T-312",
+      "title": "SPICE compatibility",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-301",
+        "T-302"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": ".model/.subckt, SPICE3/XSPICE, read ngspice/Xyce netlists, run corpus; BSIM/EKV import.",
+      "acceptance": [
+        "SPICE corpus passes",
+        ".model/.subckt"
+      ]
+    },
+    {
+      "id": "T-313",
+      "title": "Real-time UI + live probing + interactive editing",
+      "phase": 3,
+      "track": "sim",
+      "agent": "gui",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-310",
+        "T-311"
+      ],
+      "area": [
+        "crates/app"
+      ],
+      "description": "Stream results, speed control, pause/step, edit params live while running, hot-reload netlist.",
+      "acceptance": [
+        "real-time pacing",
+        "live edit",
+        "record/replay"
+      ]
+    },
+    {
+      "id": "T-314",
+      "title": "Real-world effects framework",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-306",
+        "T-307",
+        "T-308"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "Unified realism layer: tolerances, noise, drift, thermal, parasitics, EMI, power integrity, failure modes (short/open), stress/derating, reliability; per-component realistic presets.",
+      "acceptance": [
+        "effects toggleable",
+        "presets",
+        "documented model equations"
+      ]
+    },
+    {
+      "id": "T-315",
+      "title": "Testbench + assertions + regression",
+      "phase": 3,
+      "track": "sim",
+      "agent": "qa",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-310"
+      ],
+      "area": [
+        "crates/sim-core",
+        "crates/cli"
+      ],
+      "description": "Testbench authoring, assertions, measurements, golden compare, CI simulation, reports.",
+      "acceptance": [
+        "assertions",
+        "CI runnable",
+        "report"
+      ]
+    },
+    {
+      "id": "T-316",
+      "title": "GPU-accelerated simulation",
+      "phase": 3,
+      "track": "sim",
+      "agent": "core-sim",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-301",
+        "T-101"
+      ],
+      "area": [
+        "crates/sim-core"
+      ],
+      "description": "wgpu compute kernels for large circuits / Monte-Carlo.",
+      "acceptance": [
+        "speedup on large circuits"
+      ]
+    },
+    {
+      "id": "T-450",
+      "title": "Component library structure",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-110",
+        "T-115"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "Categorized, searchable, versioned component library; symbol+footprint+3D+spice+docs bundle.",
+      "acceptance": [
+        "categories",
+        "search",
+        "bundle"
+      ]
+    },
+    {
+      "id": "T-451",
+      "title": "Full analog catalog",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-450",
+        "T-302"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "R,C,L,transformer,coupled inductors,diode variants,BJT,MOSFET,JFET,op-amp,comparator,voltage ref,analog switches,optocoupler,PWM controller...",
+      "acceptance": [
+        "realistic SPICE models",
+        "datasheets linked"
+      ]
+    },
+    {
+      "id": "T-452",
+      "title": "Full digital/logic catalog",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450",
+        "T-309"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "Gates, flip-flops, latches, counters, registers, mux, decoder, memory, PLL, 555, logic families, IO standards.",
+      "acceptance": [
+        "timing models",
+        "IO standards"
+      ]
+    },
+    {
+      "id": "T-453",
+      "title": "Sources + signals + stimuli",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "DC/AC/pulse/PWL/sine/noise/file-driven sources, rails, batteries, solar, current sources.",
+      "acceptance": [
+        "waveform sources",
+        "file-driven"
+      ]
+    },
+    {
+      "id": "T-454",
+      "title": "Sensors + actuators",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450",
+        "T-307"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "Temperature, pressure, humidity, light, sound, accelerometer/gyro, current/voltage sense, Hall; motors, relays, LEDs, heaters.",
+      "acceptance": [
+        "behavioral models",
+        "datasheet-derived"
+      ]
+    },
+    {
+      "id": "T-455",
+      "title": "Connectors + switches + relays + protection",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "Connectors, switches, buttons, relays, fuses, TVS, MOV, ESD, breakers.",
+      "acceptance": [
+        "protection models"
+      ]
+    },
+    {
+      "id": "T-456",
+      "title": "Meters + virtual instruments catalog",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450",
+        "T-311"
+      ],
+      "area": [
+        "crates/model",
+        "crates/app"
+      ],
+      "description": "Placeable meter/instrument components in schematic + matching analysis.",
+      "acceptance": [
+        "placeable meters"
+      ]
+    },
+    {
+      "id": "T-457",
+      "title": "Vendor model import",
+      "phase": 4,
+      "track": "library",
+      "agent": "library",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-450",
+        "T-312"
+      ],
+      "area": [
+        "crates/model"
+      ],
+      "description": "Import vendor SPICE libs, encrypted models, KiCad symbols, IBIS.",
+      "acceptance": [
+        "vendor import",
+        "IBIS"
+      ]
+    },
+    {
+      "id": "T-501",
+      "title": "3D view + rendering",
+      "phase": 5,
+      "track": "3d",
+      "agent": "d3",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-101",
+        "T-450"
+      ],
+      "area": [
+        "crates/d3",
+        "crates/app"
+      ],
+      "description": "wgpu 3D viewport, orbit/zoom, materials, lighting, PBR, post, HiDPI; component 3D models.",
+      "acceptance": [
+        "3D render",
+        "orbit",
+        "quality"
+      ]
+    },
+    {
+      "id": "T-502",
+      "title": "PCB layout integration",
+      "phase": 5,
+      "track": "3d",
+      "agent": "d3",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-112",
+        "T-501"
+      ],
+      "area": [
+        "crates/d3"
+      ],
+      "description": "Footprints, routing, layers, DRC, stackup, 3D board, export Gerber + IPC-2581 + STEP.",
+      "acceptance": [
+        "layout",
+        "DRC",
+        "Gerber/STEP"
+      ]
+    },
+    {
+      "id": "T-503",
+      "title": "Parametric mechanical + enclosures",
+      "phase": 5,
+      "track": "3d",
+      "agent": "d3",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-501"
+      ],
+      "area": [
+        "crates/d3"
+      ],
+      "description": "Parametric 3D solids, enclosure generation from board, collision/clearance checks.",
+      "acceptance": [
+        "parametric",
+        "enclosure",
+        "clearance"
+      ]
+    },
+    {
+      "id": "T-504",
+      "title": "3D export + 3D printing",
+      "phase": 5,
+      "track": "3d",
+      "agent": "d3",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-503"
+      ],
+      "area": [
+        "crates/d3"
+      ],
+      "description": "STEP/STL/3MF export, printable splitting, slicer hints.",
+      "acceptance": [
+        "STEP",
+        "STL",
+        "3MF",
+        "watertight"
+      ]
+    },
+    {
+      "id": "T-505",
+      "title": "Mechanical-aware simulation",
+      "phase": 5,
+      "track": "3d",
+      "agent": "d3",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-502",
+        "T-308"
+      ],
+      "area": [
+        "crates/d3",
+        "crates/sim-core"
+      ],
+      "description": "Layout-driven parasitic extraction feeding sim; thermal map on 3D.",
+      "acceptance": [
+        "extract to sim",
+        "thermal overlay"
+      ]
+    },
+    {
+      "id": "T-601",
+      "title": "MCU abstraction + backend trait",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-310"
+      ],
+      "area": [
+        "crates/mcu"
+      ],
+      "description": "Common MCU interface; pluggable backend (emulator / RTL / HIL); clock; memory.",
+      "acceptance": [
+        "backend trait",
+        "clock"
+      ]
+    },
+    {
+      "id": "T-602",
+      "title": "MCU backends: QEMU + simavr + Renode",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-601"
+      ],
+      "area": [
+        "crates/mcu"
+      ],
+      "description": "Integrate QEMU, simavr, Renode; ARM Cortex-M, AVR, RISC-V, ESP32...; GDB stub.",
+      "acceptance": [
+        "firmware runs",
+        "gdb",
+        "peripherals wired"
+      ]
+    },
+    {
+      "id": "T-603",
+      "title": "Peripheral models",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-601"
+      ],
+      "area": [
+        "crates/mcu"
+      ],
+      "description": "GPIO, UART, SPI, I2C, CAN, USB, PWM, ADC, DAC, timers, DMA, interrupts, watchdog, RTC, flash, EEPROM.",
+      "acceptance": [
+        "peripherals to nets",
+        "interrupts"
+      ]
+    },
+    {
+      "id": "T-604",
+      "title": "MCU<->analog co-simulation",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-602",
+        "T-310"
+      ],
+      "area": [
+        "crates/mcu",
+        "crates/sim-core"
+      ],
+      "description": "MCU pins driving/reading analog circuitry in real time; ADC/DAC sampling timing.",
+      "acceptance": [
+        "co-sim correct",
+        "timing"
+      ]
+    },
+    {
+      "id": "T-605",
+      "title": "Firmware build + flash + HIL",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "firmware",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-602"
+      ],
+      "area": [
+        "crates/mcu",
+        "crates/cli"
+      ],
+      "description": "Build firmware (embedded Rust/C/C++), flash, HIL adapters, debug; CI firmware builds.",
+      "acceptance": [
+        "build+flash",
+        "HIL",
+        "CI"
+      ]
+    },
+    {
+      "id": "T-606",
+      "title": "Industry protocols + safety",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-603"
+      ],
+      "area": [
+        "crates/mcu"
+      ],
+      "description": "CAN-FD, LIN, Modbus, Ethernet, USB, wireless; protocol analyzers; functional safety (IEC 61508-style) hooks; JTAG/SWD.",
+      "acceptance": [
+        "protocols",
+        "analyzer",
+        "safety hooks"
+      ]
+    },
+    {
+      "id": "T-607",
+      "title": "MCU library + firmware projects",
+      "phase": 6,
+      "track": "mcu",
+      "agent": "mcu",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-601"
+      ],
+      "area": [
+        "crates/mcu",
+        "crates/persistence"
+      ],
+      "description": "Supported-MCU catalog; attach firmware project; SVD peripheral defs.",
+      "acceptance": [
+        "catalog",
+        "SVD",
+        "firmware attach"
+      ]
+    },
+    {
+      "id": "T-401",
+      "title": "MCP server (rmcp) core",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-113",
+        "T-310"
+      ],
+      "area": [
+        "crates/mcp-server"
+      ],
+      "description": "MCP over stdio + HTTP; resources + prompts + tools; auth; versioned schema.",
+      "acceptance": [
+        "connect from Claude/Codex/etc",
+        "tool list",
+        "round-trip"
+      ]
+    },
+    {
+      "id": "T-402",
+      "title": "Headless CLI",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-113",
+        "T-310"
+      ],
+      "area": [
+        "crates/cli"
+      ],
+      "description": "new/simulate/erc/drc/export/netlist/3d-export/mcu-build; JSON output; exit codes.",
+      "acceptance": [
+        "scriptable",
+        "CI-friendly",
+        "JSON"
+      ]
+    },
+    {
+      "id": "T-430",
+      "title": "MCP: create + edit projects",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-401"
+      ],
+      "area": [
+        "crates/mcp-server"
+      ],
+      "description": "Tools: create_project, open, add_component, wire, set_param, delete, move, annotate, batch_edit.",
+      "acceptance": [
+        "agent can build circuit",
+        "undoable"
+      ]
+    },
+    {
+      "id": "T-431",
+      "title": "MCP: complex creation",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-430"
+      ],
+      "area": [
+        "crates/mcp-server"
+      ],
+      "description": "High-level generators: make_filter, make_power_supply, make_amplifier, make_oscillator, add_mcu_subsystem...; natural-language to circuit; templates.",
+      "acceptance": [
+        "complex circuits generated",
+        "verified"
+      ]
+    },
+    {
+      "id": "T-432",
+      "title": "MCP: simulation tools",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-401",
+        "T-315"
+      ],
+      "area": [
+        "crates/mcp-server"
+      ],
+      "description": "run_sim (op/transient/ac/noise/mc), measure, assert, snapshot, stream; return structured results.",
+      "acceptance": [
+        "agent runs sims",
+        "structured output"
+      ]
+    },
+    {
+      "id": "T-433",
+      "title": "MCP: 3D + library + MCU tools",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-401",
+        "T-501",
+        "T-601"
+      ],
+      "area": [
+        "crates/mcp-server"
+      ],
+      "description": "place_3d, make_enclosure, export_step, search_library, add_mcu, flash, read_serial.",
+      "acceptance": [
+        "agent does 3D + MCU"
+      ]
+    },
+    {
+      "id": "T-434",
+      "title": "MCP: agent test harness + docs + examples",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-432",
+        "T-433"
+      ],
+      "area": [
+        "crates/mcp-server",
+        "docs/MCP.md",
+        "examples/"
+      ],
+      "description": "Schema tests, example agents, MCP docs, Claude/Codex config snippets.",
+      "acceptance": [
+        "docs",
+        "examples",
+        "tests"
+      ]
+    },
+    {
+      "id": "T-435",
+      "title": "Plugin system",
+      "phase": 7,
+      "track": "mcp",
+      "agent": "mcp",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-401"
+      ],
+      "area": [
+        "crates/"
+      ],
+      "description": "WASM plugin API for components/analyses/exporters; marketplace-ready.",
+      "acceptance": [
+        "wasm plugin loads"
+      ]
+    },
+    {
+      "id": "T-801",
+      "title": "Cross-platform packaging",
+      "phase": 8,
+      "track": "release",
+      "agent": "release",
+      "priority": "P0",
+      "status": "todo",
+      "deps": [
+        "T-004",
+        "T-101"
+      ],
+      "area": [
+        ".github/workflows/release.yml",
+        "scripts/"
+      ],
+      "description": "Linux AppImage/deb/rpm + portable, Windows MSI/NSIS + portable, macOS dmg + app + universal; checksums.",
+      "acceptance": [
+        "installers per platform",
+        "checksums"
+      ]
+    },
+    {
+      "id": "T-802",
+      "title": "Code signing + notarization",
+      "phase": 8,
+      "track": "release",
+      "agent": "release",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-801"
+      ],
+      "area": [
+        ".github/workflows/release.yml"
+      ],
+      "description": "Windows Authenticode, macOS notarization, Linux signing; secrets handling.",
+      "acceptance": [
+        "signed artifacts"
+      ]
+    },
+    {
+      "id": "T-803",
+      "title": "Auto-update",
+      "phase": 8,
+      "track": "release",
+      "agent": "release",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-801"
+      ],
+      "area": [
+        "crates/app"
+      ],
+      "description": "In-app update from GitHub Releases; delta; rollback.",
+      "acceptance": [
+        "auto-update"
+      ]
+    },
+    {
+      "id": "T-804",
+      "title": "Landing downloads wired + versioning",
+      "phase": 8,
+      "track": "landing",
+      "agent": "landing",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-005",
+        "T-801"
+      ],
+      "area": [
+        "landing/"
+      ],
+      "description": "Dynamic latest-release links; per-platform; checksums; changelog.",
+      "acceptance": [
+        "latest links",
+        "no broken links"
+      ]
+    },
+    {
+      "id": "T-810",
+      "title": "i18n + accessibility + theming",
+      "phase": 8,
+      "track": "gui",
+      "agent": "gui",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-101"
+      ],
+      "area": [
+        "crates/app"
+      ],
+      "description": "Localization, a11y (screen reader, contrast, keyboard), themes.",
+      "acceptance": [
+        "i18n",
+        "a11y"
+      ]
+    },
+    {
+      "id": "T-811",
+      "title": "Security review + supply chain",
+      "phase": 8,
+      "track": "release",
+      "agent": "security",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-002"
+      ],
+      "area": [
+        ".github/workflows",
+        "docs/SECURITY.md"
+      ],
+      "description": "cargo-audit/deny, SBOM, CodeQL, secret scanning, sandboxed plugins, safe update verification.",
+      "acceptance": [
+        "audit clean",
+        "SBOM",
+        "policy"
+      ]
+    },
+    {
+      "id": "T-812",
+      "title": "Docs site + examples + tutorials",
+      "phase": 8,
+      "track": "docs",
+      "agent": "docs",
+      "priority": "P1",
+      "status": "todo",
+      "deps": [
+        "T-007"
+      ],
+      "area": [
+        "docs/",
+        "examples/"
+      ],
+      "description": "Architecture, user guide, API, MCP docs, example projects, video.",
+      "acceptance": [
+        "docs site",
+        "examples"
+      ]
+    },
+    {
+      "id": "T-813",
+      "title": "Opt-in telemetry + crash reports",
+      "phase": 8,
+      "track": "release",
+      "agent": "gui",
+      "priority": "P2",
+      "status": "todo",
+      "deps": [
+        "T-811"
+      ],
+      "area": [
+        "crates/app"
+      ],
+      "description": "Privacy-respecting opt-in telemetry + crash reporting; off by default.",
+      "acceptance": [
+        "opt-in",
+        "privacy"
+      ]
+    }
+  ]
+}

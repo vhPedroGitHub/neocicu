@@ -1,0 +1,7 @@
+[toolchain]
+# Use the locally installed stable toolchain; MSRV is enforced via
+# workspace.package.rust-version (cargo) and CI, not a hard pin that would
+# force a network download of a specific toolchain.
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

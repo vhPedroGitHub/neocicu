@@ -1,0 +1,22 @@
+[package]
+name = "neocicu-mcp-server"
+description = "MCP (Model Context Protocol) server so AI agents can natively create/edit/simulate Neocicu projects."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neocicu-model = { path = "../model" }
+neocicu-schematic = { path = "../schematic" }
+neocicu-sim-core = { path = "../sim-core" }
+neocicu-persistence = { path = "../persistence" }
+neocicu-mcu = { path = "../mcu" }
+neocicu-d3 = { path = "../d3" }
+
+# MCP SDK added in task T-401 (`rmcp`). Scaffold builds with no external deps.
+
+[[bin]]
+name = "neocicu-mcp"
+path = "src/main.rs"

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28" fill="none" role="img" aria-label="Neocicu">
+  <rect width="28" height="28" rx="7" fill="#0e0f11" stroke="#ffffff" stroke-opacity="0.14"/>
+  <path d="M8 8v12M8 8h7a4 4 0 0 1 0 8H8" stroke="#f7f8f8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="19.5" cy="19.5" r="2.2" fill="#5ee9b5"/>
+</svg>

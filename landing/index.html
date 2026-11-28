@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Neocicu — Open-source, agent-native electronics design</title>
+  <meta name="description" content="Modern open-source electronics design in pure Rust. Digital, analog & microcontrollers. Real-time realistic simulation. 3D. Native MCP for AI agents. Cross-platform: Linux, Windows, macOS." />
+  <meta name="theme-color" content="#08090a" />
+  <meta property="og:title" content="Neocicu" />
+  <meta property="og:description" content="Open-source, agent-native electronics. Real-time simulation + 3D + MCP. Pure Rust. Cross-platform." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="#top">
+      <img src="assets/logo.svg" alt="" width="28" height="28" />
+      <span>Neocicu</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#simulation">Simulation</a>
+      <a href="#3d">3D</a>
+      <a href="#mcu">Microcontrollers</a>
+      <a href="#mcp">MCP for AI</a>
+      <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <a class="btn btn-primary nav-cta" id="nav-download" href="#download">Download</a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">Open source · Pure Rust · Cross-platform</p>
+      <h1>The open-source, agent-native<br/>electronics design environment.</h1>
+      <p class="lede">
+        Digital, analog &amp; microcontrollers. <strong>Real-time, realistic simulation</strong>
+        with every real-world effect. <strong>3D design</strong>. Native <strong>MCP</strong> so
+        AI agents can natively create, edit &amp; verify hardware. Easy <em>and</em> deep.
+        No license fees. Your machine, your data.
+      </p>
+      <div class="cta-row" id="download">
+        <a class="btn btn-primary btn-lg" id="download-primary" data-os="linux"
+           href="https://github.com/vhPedroGitHub/neocicu/releases">Download for Linux</a>
+        <div class="dl-more">
+          <a class="btn btn-ghost" id="dl-windows" data-os="windows"
+             href="https://github.com/vhPedroGitHub/neocicu/releases">Windows</a>
+          <a class="btn btn-ghost" id="dl-macos-arm" data-os="macos-arm"
+             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS · Apple Silicon</a>
+          <a class="btn btn-ghost" id="dl-macos-intel" data-os="macos-intel"
+             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS · Intel</a>
+          <a class="btn btn-ghost" id="dl-linux" data-os="linux"
+             href="https://github.com/vhPedroGitHub/neocicu/releases">Linux</a>
+        </div>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">View on GitHub</a>
+      </div>
+      <p class="note" id="latest-version">Cross-platform. Pure Rust. MIT. Works offline.</p>
+    </section>
+
+    <section class="strip" aria-label="At a glance">
+      <div>Real-time mixed-signal sim</div>
+      <div>Analog + digital + MCU</div>
+      <div>Every element + meter</div>
+      <div>Real-world effects</div>
+      <div>3D + 3D printing</div>
+      <div>Native MCP for AI</div>
+      <div>Pure Rust</div>
+      <div>Linux · Windows · macOS</div>
+    </section>
+
+    <section id="simulation" class="section">
+      <h2>Simulate reality. In real time.</h2>
+      <p class="section-lede">
+        A deterministic, <strong>real-time mixed-signal engine</strong>. Not an ideal toy model —
+        it accounts for what actually happens in real life.
+      </p>
+      <div class="grid">
+        <article class="card"><h3>Analog + digital + MCU</h3><p>Modified nodal analysis, Newton-Raphson, adaptive transient, AC, DC, 4-state event-driven logic, mixed-signal, firmware co-simulation.</p></article>
+        <article class="card"><h3>Real-world effects</h3><p>Tolerances, mismatch, noise (thermal/flicker/shot), drift, aging, temperature + self-heating + thermal network, parasitics (ESR/ESL, skin effect, trace), power integrity, EMI/crosstalk, ground bounce.</p></article>
+        <article class="card"><h3>Robustness &amp; yield</h3><p>Monte-Carlo, worst-case corners, sensitivity, stress/derating, reliability, <strong>failure-mode injection</strong> (short/open/drift), honest convergence reporting.</p></article>
+        <article class="card"><h3>Every element. Every meter.</h3><p>Full analog + digital catalog, sources, sensors, protection, connectors; multimeter, oscilloscope, spectrum, logic, network analyzer, power, LCR. SPICE-compatible (.model/.subckt, ngspice/Xyce).</p></article>
+        <article class="card"><h3>Real-time</h3><p>Wall-clock pacing, pause/step, speed, live parameter editing, hot-reload, deterministic replay, record/restore. Edit while it runs.</p></article>
+        <article class="card"><h3>Testbench</h3><p>Assertions, measurements, golden regression, run in CI. Prove it works.</p></article>
+      </div>
+    </section>
+
+    <section id="3d" class="section alt">
+      <h2>Realistic 3D, not an afterthought.</h2>
+      <div class="grid">
+        <article class="card"><h3>3D view</h3><p>GPU-rendered (wgpu) board + components, PBR, orbit, materials.</p></article>
+        <article class="card"><h3>PCB</h3><p>Footprints, routing, layers, DRC, stackup; export Gerber + IPC-2581 + STEP.</p></article>
+        <article class="card"><h3>Parametric enclosures</h3><p>Generate mechanical enclosures from the board; clearance checks.</p></article>
+        <article class="card"><h3>3D printing</h3><p>STEP / STL / 3MF, watertight, printable splitting, slicer hints.</p></article>
+        <article class="card"><h3>Mechanical-aware sim</h3><p>Layout-driven parasitic extraction feeds simulation; thermal map on 3D.</p></article>
+      </div>
+    </section>
+
+    <section id="mcu" class="section">
+      <h2>Microcontrollers. Full stop.</h2>
+      <p class="section-lede">ARM Cortex-M, AVR, RISC-V, ESP32 &amp; more — firmware runs against a real-time analog circuit.</p>
+      <div class="grid">
+        <article class="card"><h3>Backends</h3><p>QEMU, simavr, Renode; pluggable; GDB; deterministic lockstep.</p></article>
+        <article class="card"><h3>Peripherals</h3><p>GPIO, UART, SPI, I2C, CAN(-FD), USB, PWM, ADC, DAC, timers, DMA, interrupts, RTC, flash; LIN, Modbus, Ethernet, wireless; protocol analyzers.</p></article>
+        <article class="card"><h3>Firmware</h3><p>Build embedded Rust/C/C++; flash; HIL; CI firmware builds; SVD.</p></article>
+        <article class="card"><h3>Industry</h3><p>Functional-safety scaffolding, JTAG/SWD, secure-boot notes, watchdog. Honest limits.</p></article>
+      </div>
+    </section>
+
+    <section id="mcp" class="section alt">
+      <h2>Built for agents, not retrofitted.</h2>
+      <p class="section-lede">
+        A native <strong>MCP server</strong>. Any AI agent can natively <strong>create, edit,
+        simulate, verify &amp; ship</strong> hardware. Pure Rust core exposed to agents.
+      </p>
+      <div class="grid">
+        <article class="card"><h3>Native MCP</h3><p><code>neocicu-mcp</code> over stdio + HTTP. Resources + tools + prompts. Versioned schema. Connect Claude, Codex, OpenCode, any MCP client.</p></article>
+        <article class="card"><h3>Create &amp; edit</h3><p>add/remove/wire/set_param/annotate/batch_edit; undoable transactions.</p></article>
+        <article class="card"><h3>Complex generation</h3><p>make_filter, make_power_supply, make_amplifier, make_oscillator, make_mcu_subsystem, natural-language→circuit, templates. Output verified.</p></article>
+        <article class="card"><h3>Sim + 3D + MCU tools</h3><p>run_sim, measure, assert, place_3d, make_enclosure, export_step, add_mcu, flash, read_serial.</p></article>
+        <article class="card"><h3>Headless CLI</h3><p><code>neocicu-cli</code>: new/simulate/erc/drc/export/netlist/3d-export/mcu-build; JSON; CI-friendly.</p></article>
+        <article class="card"><h3>Honest results</h3><p>Structured output + what was checked + limits. No fabricated numbers. Nothing silently faked.</p></article>
+      </div>
+      <pre class="code"><code># MCP config
+{ "mcpServers": { "neocicu": { "command": "neocicu-mcp", "args": ["--stdio"] } } }</code></pre>
+    </section>
+
+    <section class="section compare">
+      <h2>Open source. Agent-native. Realistic. 3D. Pure Rust.</h2>
+      <table>
+        <thead><tr><th></th><th>Neocicu</th><th>Proprietary EDA</th><th>Legacy open source</th></tr></thead>
+        <tbody>
+          <tr><td>Open source (MIT)</td><td class="yes">Yes</td><td class="no">No</td><td class="yes">Partly</td></tr>
+          <tr><td>AI agent native (MCP)</td><td class="yes">Yes</td><td class="no">Add-on</td><td class="no">No</td></tr>
+          <tr><td>Real-time realistic sim</td><td class="yes">Yes</td><td class="partial">Partial</td><td class="partial">Partial</td></tr>
+          <tr><td>Every effect + meter</td><td class="yes">Yes</td><td class="partial">Partial</td><td class="partial">Partial</td></tr>
+          <tr><td>Microcontroller co-sim</td><td class="yes">Yes</td><td class="partial">Partial</td><td class="partial">Partial</td></tr>
+          <tr><td>3D + 3D printing</td><td class="yes">Yes</td><td class="partial">Partial</td><td class="no">No</td></tr>
+          <tr><td>Pure Rust</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td></tr>
+          <tr><td>Cross-platform</td><td class="yes">Yes</td><td class="partial">Partial</td><td class="partial">Partial</td></tr>
+          <tr><td>Price</td><td class="yes">Free</td><td class="no">$$$</td><td class="yes">Free</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="faq" class="section alt">
+      <h2>Frequently asked</h2>
+      <details><summary>What is Neocicu?</summary><p>A cross-platform, open-source, agent-native electronics design app in pure Rust: schematic + PCB + 3D + real-time realistic mixed-signal simulation + microcontrollers + native MCP for AI agents.</p></details>
+      <details><summary>Is it really realistic?</summary><p>It models real-world effects (noise, tolerance, temperature, parasitics, EMI, power integrity, aging, failure modes…) with honest, documented model limits. Simulation accuracy depends on model quality; nothing is faked.</p></details>
+      <details><summary>What about microcontrollers?</summary><p>QEMU/simavr/Renode backends + full peripherals + firmware co-simulation + HIL + industry protocols. Firmware really runs.</p></details>
+      <details><summary>How do AI agents use it?</summary><p>Native MCP server + headless CLI. Agents can create/edit/simulate/build complex projects.</p></details>
+      <details><summary>Which platforms?</summary><p>Linux, Windows, macOS (Apple Silicon + Intel). Pure Rust single binary.</p></details>
+      <details><summary>License?</summary><p>MIT. Free. Bring your own everything.</p></details>
+      <details><summary>How is it built?</summary><p>Pure Rust workspace; egui + wgpu; CI builds + signs cross-platform releases.</p></details>
+    </section>
+
+    <section class="cta">
+      <h2>Start designing hardware with agents.</h2>
+      <p>Free, open source, cross-platform. No license server. Your data stays local.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href="https://github.com/vhPedroGitHub/neocicu/releases">Download Neocicu</a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">Star on GitHub</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="foot-brand">
+      <img src="assets/logo.svg" alt="" width="24" height="24" />
+      <span>Neocicu</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="#simulation">Simulation</a>
+      <a href="#3d">3D</a>
+      <a href="#mcu">Microcontrollers</a>
+      <a href="#mcp">MCP</a>
+      <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/vhPedroGitHub/neocicu/releases" target="_blank" rel="noopener">Downloads</a>
+    </nav>
+    <p class="muted">MIT © 2026 Neocicu contributors. Pure Rust. Real-time realistic simulation + 3D + MCP.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

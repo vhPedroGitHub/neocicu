@@ -1,0 +1,20 @@
+[package]
+name = "neocicu-cli"
+description = "Headless Neocicu CLI: build, simulate, export, validate — for CI and agents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neocicu-model = { path = "../model" }
+neocicu-schematic = { path = "../schematic" }
+neocicu-sim-core = { path = "../sim-core" }
+neocicu-persistence = { path = "../persistence" }
+neocicu-mcu = { path = "../mcu" }
+neocicu-d3 = { path = "../d3" }
+
+[[bin]]
+name = "neocicu-cli"
+path = "src/main.rs"

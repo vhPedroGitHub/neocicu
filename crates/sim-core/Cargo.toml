@@ -1,0 +1,11 @@
+[package]
+name = "neocicu-sim-core"
+description = "Real-time analog + digital mixed-signal simulation engine (MNA, nonlinear, transient, AC, noise)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neocicu-model = { path = "../model" }

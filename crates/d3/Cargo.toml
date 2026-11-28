@@ -1,0 +1,11 @@
+[package]
+name = "neocicu-d3"
+description = "3D modeling: parametric enclosures, PCB 3D, meshes, STEP/STL export, rendering."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neocicu-model = { path = "../model" }
