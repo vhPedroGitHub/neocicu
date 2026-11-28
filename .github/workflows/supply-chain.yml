@@ -1,0 +1,41 @@
+name: Supply chain
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  supply-chain:
+    name: Dependency policy, secret scan and SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install verified security tools
+        run: |
+          bash scripts/install-supply-chain-tools.sh "$RUNNER_TEMP/security-bin"
+          echo "$RUNNER_TEMP/security-bin" >> "$GITHUB_PATH"
+      - name: Scan Git history for secrets
+        run: gitleaks git --redact --log-opts=--all
+      - name: Audit the lockfile
+        run: cargo audit --deny unsound --deny yanked
+      - name: Enforce dependency policy
+        run: cargo deny --locked --all-features check --hide-inclusion-graph
+      - name: Generate CycloneDX SBOMs
+        run: bash scripts/generate-sbom.sh "$RUNNER_TEMP/sbom"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: neocicu-sbom
+          path: ${{ runner.temp }}/sbom/neocicu-rust-sbom.tar.gz
+          if-no-files-found: error

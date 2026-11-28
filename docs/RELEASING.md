@@ -63,7 +63,10 @@ privacy expectations.
 - Linux: `.AppImage`, `.deb`, `.rpm`, portable `.tar.gz`.
 - Windows: `.msi`, `.exe`, portable `.zip`.
 - macOS: `.dmg`, `.app`, universal (arm64+x86_64).
-- `SHA256SUMS`; signatures; `SBOM` (CycloneDX).
+- `SHA256SUMS`; signatures.
+- `neocicu-rust-sbom.tar.gz` contains per-crate CycloneDX JSON from the tagged
+  workspace. Publication requires the [supply-chain checks](../SECURITY.md#ci-and-release-inventory)
+  to pass.
 
 ## Signing (T-802)
 

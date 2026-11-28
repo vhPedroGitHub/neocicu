@@ -1,0 +1,32 @@
+[advisories]
+unmaintained = "all"
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "Transitive GUI build-time macro; remove when upstream replaces paste." },
+    { id = "RUSTSEC-2026-0370", reason = "Linux accessibility dependency; remove when upstream migrates to zbus 6." },
+    { id = "RUSTSEC-2026-0371", reason = "Linux accessibility dependency; remove when upstream migrates to zbus 6." },
+    { id = "RUSTSEC-2026-0372", reason = "Linux accessibility dependency; remove when upstream migrates to zbus 6." },
+]
+
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+exceptions = [
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

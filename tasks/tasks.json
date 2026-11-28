@@ -1626,9 +1626,9 @@
       ],
       "area": [
         ".github/workflows",
-        "docs/SECURITY.md"
+        "SECURITY.md"
       ],
-      "description": "cargo-audit/deny, SBOM, CodeQL, secret scanning, sandboxed plugins, safe update verification.",
+      "description": "cargo-audit/deny, SBOM, CodeQL, secret scanning, SHA-pinned release actions. Sandboxed plugins (T-435) and signed update verification (T-803) are separate follow-ups.",
       "acceptance": [
         "audit clean",
         "SBOM",
