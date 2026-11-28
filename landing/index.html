@@ -25,6 +25,7 @@
       <a href="#3d">3D</a>
       <a href="#mcu">Microcontrollers</a>
       <a href="#mcp">MCP for AI</a>
+      <a href="#roadmap">Roadmap</a>
       <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
     </nav>
       <a class="btn btn-primary nav-cta" id="nav-download" href="#download">Project status</a>
@@ -123,10 +124,51 @@
 
     </section>
 
-    <section class="section compare">
-      <h2>Project status and roadmap</h2>
-      <p class="section-lede">The current develop branch contains early project foundations, not a finished application. Solver, MCP, MCU and 3D capabilities remain roadmap goals.</p>
-      <p><a href="https://github.com/vhPedroGitHub/neocicu/blob/develop/PLAN.md">Roadmap</a> · <a href="https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md">Task status</a> · <a href="https://github.com/vhPedroGitHub/neocicu/releases">GitHub Releases</a></p>
+    <section id="roadmap" class="section alt" aria-labelledby="roadmap-title">
+      <h2 id="roadmap-title">Roadmap</h2>
+      <p class="section-lede">
+        Neocicu is an early-stage Rust workspace. Foundations are being built first; simulation, schematic capture, 3D, MCU co-simulation, MCP and packaging are explicit milestones, not shipped features.
+      </p>
+      <div class="grid roadmap-grid">
+        <article class="card">
+          <h3><span class="roadmap-status status-done">Done</span> Foundations</h3>
+          <p>Pure-Rust workspace, component model, units/expressions, netlists, <code>.ncic</code> persistence, CI, git flow, release pipeline and this landing page.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-partial">In progress</span> Quality + release hardening</h3>
+          <p>Testing infrastructure, observability, undo/redo, library management, multi-sheet projects, real packaging, signing, auto-update and security review.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> Schematic editor</h3>
+          <p>Canvas, symbol library, wiring/buses/junctions, hierarchy, ERC, annotations, BOM, SPICE/KiCad/SVG/PNG/PDF exports.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> Simulation</h3>
+          <p>Modified nodal analysis, sparse LU, Newton-Raphson, adaptive transient, AC/DC, noise, Monte-Carlo, 4-state digital, mixed-signal co-sim, real-time probing.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> Component libraries</h3>
+          <p>Versioned library manager, analog/digital catalogs, sources/signals, sensors/actuators, protection, vendor SPICE/KiCad/IBIS import.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> 3D design</h3>
+          <p>wgpu viewport, PCB layout, DRC, parametric enclosures, STEP/STL/3MF export, layout-driven parasitics and thermal maps.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> Microcontrollers</h3>
+          <p>MCU backend trait, QEMU/simavr/Renode, peripherals, MCU↔analog co-simulation, firmware build/flash/HIL, protocols and safety hooks.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-planned">Planned</span> Agent-native</h3>
+          <p>MCP server, headless CLI, create/edit tools, simulation tools, 3D + MCU tools, agent test harness, docs/examples and plugins.</p>
+        </article>
+      </div>
+      <p class="section-lede roadmap-links">
+        Source of truth: <a href="https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md">task board</a> ·
+        <a href="https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/tasks.json">tasks.json</a> ·
+        <a href="https://github.com/vhPedroGitHub/neocicu/blob/develop/PLAN.md">PLAN.md</a> ·
+        <a href="https://github.com/vhPedroGitHub/neocicu/releases">GitHub Releases</a>
+      </p>
     </section>
 
     <section id="faq" class="section alt">
@@ -160,6 +202,7 @@
       <a href="#3d">3D</a>
       <a href="#mcu">Microcontrollers</a>
       <a href="#mcp">MCP</a>
+      <a href="#roadmap">Roadmap</a>
       <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/vhPedroGitHub/neocicu/releases" target="_blank" rel="noopener">Downloads</a>
     </nav>

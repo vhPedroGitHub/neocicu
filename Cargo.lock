@@ -1734,13 +1734,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui_dock",
- "neocicu-d3",
- "neocicu-mcu",
- "neocicu-model",
  "neocicu-observability",
- "neocicu-persistence",
- "neocicu-schematic",
- "neocicu-sim-core",
  "serde",
  "tracing",
 ]
@@ -1749,12 +1743,6 @@ dependencies = [
 name = "neocicu-cli"
 version = "0.1.0"
 dependencies = [
- "neocicu-d3",
- "neocicu-mcu",
- "neocicu-model",
- "neocicu-persistence",
- "neocicu-schematic",
- "neocicu-sim-core",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1762,31 +1750,18 @@ dependencies = [
 [[package]]
 name = "neocicu-d3"
 version = "0.1.0"
-dependencies = [
- "neocicu-model",
-]
 
 [[package]]
 name = "neocicu-mcp-server"
 version = "0.1.0"
 dependencies = [
- "neocicu-d3",
- "neocicu-mcu",
- "neocicu-model",
  "neocicu-observability",
- "neocicu-persistence",
- "neocicu-schematic",
- "neocicu-sim-core",
  "tracing",
 ]
 
 [[package]]
 name = "neocicu-mcu"
 version = "0.1.0"
-dependencies = [
- "neocicu-model",
- "neocicu-sim-core",
-]
 
 [[package]]
 name = "neocicu-model"

@@ -1,7 +1,7 @@
 # Changelog
 
-> Status: scaffold changelog. The entries below document repository setup;
-> they do not assert that version 0.1.0 or this changelog has been published.
+> Status: preparing `0.1.0`. Publication is only complete after the GitHub
+> Release and GitHub Pages workflows finish successfully.
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
@@ -17,6 +17,7 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 - Release (`release.yml`): cross-platform artifacts + checksums + GitHub Release + changelog + **mark referenced tasks done** (T-XXX) + PR back. (Signing/notarization T-802; packaging T-801.)
 - GitHub Pages (`pages.yml`) for landing.
 - **Landing page** (`landing/`, orca.dev-style) with per-platform downloads; `landing/README.md`.
+- Landing **Roadmap** section (`#roadmap`) with honest done/in-progress/planned milestones linked to `tasks/board.md`, `tasks.json`, `PLAN.md`, and GitHub Releases.
 - Repo hygiene: `AGENTS.md`, `CONTRIBUTING`, `CODE_OF_CONDUCT`, `SECURITY`, `CODEOWNERS`, issue/PR templates, `dependabot`, `.gitignore`, `LICENSE` (MIT), `rust-toolchain`, `rustfmt`, `clippy`.
 - Git flow documented (`docs/GIT-FLOW.md`); conventional commits; PR-only.
 

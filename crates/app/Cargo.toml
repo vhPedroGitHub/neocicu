@@ -10,12 +10,6 @@ rust-version.workspace = true
 [dependencies]
 neocicu-observability = { path = "../observability" }
 tracing = "=0.1.41"
-neocicu-model = { path = "../model" }
-neocicu-schematic = { path = "../schematic" }
-neocicu-sim-core = { path = "../sim-core" }
-neocicu-persistence = { path = "../persistence" }
-neocicu-mcu = { path = "../mcu" }
-neocicu-d3 = { path = "../d3" }
 
 # Native wgpu backends, system DPI, and AccessKit via eframe.
 eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wayland", "wgpu", "x11"] }
