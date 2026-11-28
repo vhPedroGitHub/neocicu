@@ -17,6 +17,13 @@ inventing a migration. Version 1 rejects unknown fields and unrecognized
 component variants rather than silently dropping them on a subsequent save;
 known model defaults may be omitted.
 
+When the first real schema change requires migration, retain a version-specific
+DTO and fixture for version 1, dispatch by the envelope before decoding,
+convert explicitly to the current in-memory source graph, and validate the
+result before returning it. Tests must cover preserved IDs and values, old-to-new
+round trips and rejected future versions; the writer emits only the current
+format. Do not infer migrations for versions that were never published.
+
 Reads are limited to 16 MiB, hierarchy depth to 64 and expanded instances per
 sheet to 1024. All sheet definitions, including unused ones, are checked for
 component validity, references, connectivity and recursion. These limits do not
@@ -32,5 +39,12 @@ all filesystems. Parent directories are not synced, so crash durability is not
 guaranteed. Replacement may change permissions and does not follow destination
 symlinks on Unix. Failed pre-replacement saves leave the original untouched;
 replacement errors are reported without claiming universal filesystem behavior.
-No backups are created, deleted, or automatically recovered; preserve and
-inspect any existing backups manually. Only Linux behavior is exercised here.
+`save_backup` explicitly creates a separate caller-selected backup and refuses
+to overwrite an existing path; the caller must choose a path independent of
+the original. `load_backup` validates and returns its contents without touching
+the original: recovery requires an explicit subsequent `save` by the caller.
+There is no automatic backup, rotation, discovery or recovery. A failed backup
+creation leaves an existing backup untouched; cleanup of temporary files and
+no-clobber semantics depend on the filesystem and tempfile implementation.
+The replacement and backup tests run without OS gating in the existing Linux,
+Windows and macOS CI matrix; local results alone only demonstrate Linux behavior.

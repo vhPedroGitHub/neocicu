@@ -1,6 +1,8 @@
 use neocicu_model::netlist::{Design, Endpoint, NetDeclaration, Sheet, Terminal, Wire};
-use neocicu_model::{Component, ComponentKind, Pin, PinKind};
-use neocicu_persistence::{from_reader, load, save, to_vec, Error, Project, MAX_BYTES};
+use neocicu_model::{Component, ComponentKind, Parameter, Pin, PinKind};
+use neocicu_persistence::{
+    from_reader, load, load_backup, save, save_backup, to_vec, Error, Project, MAX_BYTES,
+};
 
 fn project() -> Project {
     let mut child = Sheet::default();
@@ -38,6 +40,67 @@ fn project() -> Project {
         root: "main".into(),
         design,
     }
+}
+
+#[test]
+fn finite_float_roundtrip() {
+    let mut state = 0x123456789abcdef0u64;
+    let mut p = project();
+    let component = &mut p.design.sheets.get_mut("child").unwrap().model.components[0];
+    for (name, bits) in [
+        ("rounding_regression", 8232370198018787527),
+        ("negative_zero", (-0.0f64).to_bits()),
+        ("min_subnormal", 1),
+        ("max_finite", f64::MAX.to_bits()),
+    ] {
+        component
+            .parameters
+            .push(Parameter::number(name, f64::from_bits(bits)));
+    }
+    for _ in 0..10_000 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let number = f64::from_bits(state);
+        if number.is_finite() {
+            component
+                .parameters
+                .push(Parameter::number(format!("p{state}"), number));
+        }
+    }
+    let bytes = to_vec(&p).unwrap();
+    let restored = from_reader(bytes.as_slice()).unwrap();
+    let a = &p.design.sheets["child"].model.components[0].parameters;
+    let b = &restored.design.sheets["child"].model.components[0].parameters;
+    for (left, right) in a.iter().zip(b) {
+        assert_eq!(
+            left.value.as_f64().unwrap().to_bits(),
+            right.value.as_f64().unwrap().to_bits(),
+            "{}",
+            left.name
+        );
+    }
+}
+
+#[test]
+fn explicit_backup_recovery_is_non_destructive() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("project.ncic");
+    let backup = dir.path().join("backup.ncic");
+    save(&original, &project()).unwrap();
+    save_backup(&backup, &load(&original).unwrap()).unwrap();
+    let saved_backup = std::fs::read(&backup).unwrap();
+    assert!(save_backup(&backup, &project()).is_err());
+    assert_eq!(std::fs::read(&backup).unwrap(), saved_backup);
+
+    std::fs::write(&original, b"corrupted").unwrap();
+    assert!(load(&original).is_err());
+    let recovered = load_backup(&backup).unwrap();
+    assert_eq!(recovered.root, "main");
+    assert_eq!(std::fs::read(&original).unwrap(), b"corrupted");
+    save(&original, &recovered).unwrap();
+    let original_bytes = std::fs::read(&original).unwrap();
+    std::fs::write(&backup, b"invalid backup").unwrap();
+    assert!(load_backup(&backup).is_err());
+    assert_eq!(std::fs::read(&original).unwrap(), original_bytes);
 }
 
 #[test]

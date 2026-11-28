@@ -336,14 +336,67 @@ pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
 /// The temporary file is synced before replacement; directory durability is not guaranteed.
 pub fn save(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
     let bytes = to_vec(project)?;
-    let path = path.as_ref();
+    write_file(path.as_ref(), &bytes, true, |file, bytes| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+/// Create a separate backup at an explicitly chosen, previously nonexistent path.
+///
+/// No existing file is overwritten, and no original is modified or discovered.
+/// The caller must choose an independent path and retain it for recovery.
+pub fn save_backup(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
+    let bytes = to_vec(project)?;
+    write_file(path.as_ref(), &bytes, false, |file, bytes| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+/// Load and validate a backup without modifying the original or the backup.
+///
+/// The caller explicitly decides whether and where to save the returned project.
+pub fn load_backup(path: impl AsRef<Path>) -> Result<Project, Error> {
+    load(path)
+}
+
+fn write_file(
+    path: &Path,
+    bytes: &[u8],
+    replace: bool,
+    write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+) -> Result<(), Error> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    temp.write_all(&bytes)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    write(temp.as_file_mut(), bytes)?;
+    if replace {
+        temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    } else {
+        temp.persist_noclobber(path)
+            .map_err(|e| Error::Io(e.error))?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_write_after_temp_creation_leaves_original_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("original.ncic");
+        std::fs::write(&path, b"original").unwrap();
+        let result = write_file(&path, b"new", true, |file, _| {
+            file.write_all(b"partial")?;
+            Err(std::io::Error::other("injected failure"))
+        });
+        assert!(matches!(result, Err(Error::Io(_))));
+        assert_eq!(std::fs::read(path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }
