@@ -1,5 +1,8 @@
 # Changelog
 
+> Status: scaffold changelog. The entries below document repository setup;
+> they do not assert that version 0.1.0 or this changelog has been published.
+
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
