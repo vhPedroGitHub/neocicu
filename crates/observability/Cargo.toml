@@ -9,4 +9,4 @@ rust-version.workspace = true
 
 [dependencies]
 tracing = "=0.1.41"
-tracing-subscriber = { version = "=0.3.19", default-features = false, features = ["fmt", "std"] }
+tracing-subscriber = { version = "=0.3.20", default-features = false, features = ["fmt", "std"] }

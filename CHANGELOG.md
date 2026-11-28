@@ -7,6 +7,16 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+### Added
+- Supply-chain workflow: cargo-audit, cargo-deny, CycloneDX SBOM, secret
+  scanning and CodeQL; release builds use `--locked` and attach the SBOM (T-811).
+- `deny.toml`, `SECURITY.md` and reproducible tool-install scripts with pinned
+  SHA256 digests.
+
+### Changed
+- All GitHub Actions in CI, Pages and release workflows are pinned to commit
+  SHAs with version comments (T-811).
+
 ## [0.1.0] - 2026-11-27
 
 ### Added
