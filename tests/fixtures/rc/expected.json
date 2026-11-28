@@ -1,0 +1,70 @@
+{
+  "fixture": "rc",
+  "schema_version": 1,
+  "task": "T-009",
+  "description": "Series RC unit-step charging transient (SPICE .tran). Analytic reference; not contrasted against a simulator in environments without ngspice.",
+  "netlist": "rc.cir",
+  "analysis": "tran",
+  "units": {
+    "time": "s",
+    "voltage": "V",
+    "current": "A",
+    "resistance": "Ohm",
+    "capacitance": "F"
+  },
+  "spice_unit_suffixes": {
+    "u": 1e-6,
+    "m": 0.001,
+    "k": 1000.0,
+    "n": 1e-9,
+    "comment": "SPICE 'm' is milli, not mega; mega is 'meg'."
+  },
+  "parameters": {
+    "V_step": { "value": 1.0, "unit": "V", "note": "source steps 0 V -> 1 V at t=0 (PULSE, zero rise/fall time)" },
+    "V_initial": { "value": 0.0, "unit": "V", "note": "capacitor voltage at t=0 (IC=0, uic; no DC operating point)" },
+    "R1": { "value": 1000.0, "unit": "Ohm" },
+    "C1": { "value": 1e-6, "unit": "F" },
+    "tau": { "value": 0.001, "unit": "s", "note": "time constant tau = R1 * C1 = 1 ms" }
+  },
+  "analytical": {
+    "formula_v_out": "V_step * (1 - exp(-t / tau))",
+    "formula_i_r1": "(V_in - V_out) / R1 = V_step * exp(-t / tau) / R1",
+    "v_in_t_ge_0": { "value": 1.0, "unit": "V" },
+    "v_out_final": { "value": 1.0, "unit": "V" },
+    "i_r1_at_0_plus": { "value": 0.001, "unit": "A", "note": "capacitor voltage cannot jump; initial current = V_step / R1" },
+    "i_r1_final": { "value": 0.0, "unit": "A" },
+    "i_r1_column": "i_r1_A is conventional current from node in to node out; SPICE branch current of V1 has opposite sign"
+  },
+  "samples": "expected.csv",
+  "sample_times_s": [0.0, 0.001, 0.002, 0.003, 0.004, 0.005],
+  "transient_control": {
+    "tstep": 1e-5,
+    "tstop": 0.005,
+    "tstart": 0.0,
+    "tmax": 1e-5,
+    "uic": true,
+    "note": "sample times are exact multiples of tmax; t=0 row included; discontinuity at t=0 handled as a breakpoint."
+  },
+  "tolerances": {
+    "rationale": "Analytic samples are exact for ideal elements. Numeric error for a transient solver = time-discretization error + linear-solver/convergence error. Discretization error is O(tmax) at worst and shrinks by shrinking tmax; the exponential is smooth and sampled on a 10us grid with tau=1ms, so error is tiny, but it is larger than the DC case and grows with t. Proposed starting tolerances assume default convergence (ngspice reltol=1e-3, vntol=1e-6, abstol=1e-12, chgtol=1e-14, trtol) and fixed 10us step; tighten by reducing tmax once measured. NOT verified here: no simulator was executed in the environment producing this file. Sample at t=0+ rather than exactly on the source edge if a solver reports the pre-edge value.",
+    "analytic_vs_numeric": {
+      "voltage_abs": 1e-3,
+      "voltage_rel": 1e-3,
+      "current_abs": 1e-6,
+      "current_rel": 1e-3,
+      "comment": "compare solver transient output at the sample times against expected.csv"
+    },
+    "golden_same_version": {
+      "voltage_abs": 1e-9,
+      "current_abs": 1e-12,
+      "comment": "re-running the same solver version on the same netlist with identical settings (incl. tstep/tmax/uic) should match a stored golden to formatting precision"
+    },
+    "vs_ngspice": {
+      "voltage_abs": 1e-3,
+      "voltage_rel": 1e-3,
+      "current_abs": 1e-6,
+      "current_rel": 1e-3,
+      "comment": "suggested when contrasting analytic samples against ngspice output at the same time points (interpolate if needed); re-measure; NOT applied in this environment (ngspice not installed)."
+    }
+  }
+}
