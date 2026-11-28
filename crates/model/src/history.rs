@@ -16,7 +16,7 @@ use crate::{Component, ComponentId, Model, ValidationError};
 #[derive(Debug, Clone)]
 pub enum Command {
     /// Insert an instance.
-    Add(Component),
+    Add(Box<Component>),
     /// Remove an instance.
     Remove(ComponentId),
     /// Change an instance's raw value.
@@ -151,7 +151,7 @@ impl History {
         let mut next = self.model.clone();
         for command in commands {
             match command {
-                Command::Add(component) => next.components.push(component),
+                Command::Add(component) => next.components.push(*component),
                 Command::Remove(id) => {
                     let index = next
                         .components
@@ -303,7 +303,7 @@ mod tests {
         h.undo().unwrap();
         let before = h.model().clone();
         assert!(matches!(
-            h.execute(Command::Add(before.components[0].clone()), None),
+            h.execute(Command::Add(Box::new(before.components[0].clone())), None),
             Err(HistoryError::InvalidModel(_))
         ));
         assert_eq!(h.model(), &before);
