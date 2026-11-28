@@ -1,14 +1,349 @@
-//! Persistence: `.ncic` project format + libraries.
+//! Versioned JSON persistence of the source design graph. See `docs/PERSISTENCE.md`.
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::path::Path;
 
-/// On-disk format identifier written into project files.
+use neocicu_model::netlist::{Design, Endpoint, NetClass, NetDeclaration, Sheet, Terminal, Wire};
+use neocicu_model::Model;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// On-disk format identifier.
 pub const FORMAT_ID: &str = "neocicu-project/1";
+/// Largest accepted or emitted JSON document, in bytes.
+pub const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_INSTANCES: usize = 1024;
+const MAX_DEPTH: usize = 64;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// A source design and its root sheet definition ID.
+#[derive(Debug, Clone, Default)]
+pub struct Project {
+    pub root: String,
+    pub design: Design,
+}
 
-    #[test]
-    fn format_id() {
-        assert!(FORMAT_ID.starts_with("neocicu-project/"));
+/// Persistence errors, including unsupported versions and invalid designs.
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("invalid JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("document exceeds {MAX_BYTES} bytes")]
+    TooLarge,
+    #[error("unsupported project format: {0}")]
+    UnsupportedFormat(String),
+    #[error("invalid project: {0}")]
+    Invalid(String),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    format: String,
+    root: String,
+    design: DesignDto,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesignDto {
+    sheets: BTreeMap<String, SheetDto>,
+    custom_classes: BTreeSet<String>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetDto {
+    model: Model,
+    junctions: BTreeSet<String>,
+    ports: BTreeSet<String>,
+    instances: BTreeMap<String, String>,
+    wires: Vec<(EndpointDto, EndpointDto)>,
+    nets: BTreeMap<String, NetDto>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum EndpointDto {
+    Pin { component: String, pin: String },
+    Junction { id: String },
+    Port { id: String },
+    ChildPort { instance: String, port: String },
+}
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+enum ClassDto {
+    Signal,
+    Power,
+    Custom(String),
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetDto {
+    endpoints: Vec<EndpointDto>,
+    name: Option<String>,
+    class: Option<ClassDto>,
+    ground: bool,
+}
+
+impl From<&Endpoint> for EndpointDto {
+    fn from(e: &Endpoint) -> Self {
+        match e {
+            Endpoint::Local(Terminal::Pin { component, pin }) => Self::Pin {
+                component: component.as_str().into(),
+                pin: pin.as_str().into(),
+            },
+            Endpoint::Local(Terminal::Junction(id)) => Self::Junction { id: id.clone() },
+            Endpoint::Local(Terminal::Port(id)) => Self::Port { id: id.clone() },
+            Endpoint::ChildPort { instance, port } => Self::ChildPort {
+                instance: instance.clone(),
+                port: port.clone(),
+            },
+        }
     }
+}
+impl From<EndpointDto> for Endpoint {
+    fn from(e: EndpointDto) -> Self {
+        match e {
+            EndpointDto::Pin { component, pin } => Endpoint::pin(component, pin),
+            EndpointDto::Junction { id } => Terminal::Junction(id).into(),
+            EndpointDto::Port { id } => Terminal::Port(id).into(),
+            EndpointDto::ChildPort { instance, port } => Endpoint::ChildPort { instance, port },
+        }
+    }
+}
+impl From<&Project> for Document {
+    fn from(p: &Project) -> Self {
+        Self {
+            format: FORMAT_ID.into(),
+            root: p.root.clone(),
+            design: DesignDto {
+                custom_classes: p.design.custom_classes.clone(),
+                sheets: p
+                    .design
+                    .sheets
+                    .iter()
+                    .map(|(id, s)| {
+                        (
+                            id.clone(),
+                            SheetDto {
+                                model: s.model.clone(),
+                                junctions: s.junctions.clone(),
+                                ports: s.ports.clone(),
+                                instances: s.instances.clone(),
+                                wires: s
+                                    .wires
+                                    .iter()
+                                    .map(|w| ((&w.0).into(), (&w.1).into()))
+                                    .collect(),
+                                nets: s
+                                    .nets
+                                    .iter()
+                                    .map(|(id, n)| {
+                                        (
+                                            id.clone(),
+                                            NetDto {
+                                                endpoints: n
+                                                    .endpoints
+                                                    .iter()
+                                                    .map(Into::into)
+                                                    .collect(),
+                                                name: n.name.clone(),
+                                                ground: n.ground,
+                                                class: n.class.as_ref().map(|c| match c {
+                                                    NetClass::Signal => ClassDto::Signal,
+                                                    NetClass::Power => ClassDto::Power,
+                                                    NetClass::Custom(id) => {
+                                                        ClassDto::Custom(id.clone())
+                                                    }
+                                                }),
+                                            },
+                                        )
+                                    })
+                                    .collect(),
+                            },
+                        )
+                    })
+                    .collect(),
+            },
+        }
+    }
+}
+impl From<Document> for Project {
+    fn from(d: Document) -> Self {
+        Self {
+            root: d.root,
+            design: Design {
+                custom_classes: d.design.custom_classes,
+                sheets: d
+                    .design
+                    .sheets
+                    .into_iter()
+                    .map(|(id, s)| {
+                        (
+                            id,
+                            Sheet {
+                                model: s.model,
+                                junctions: s.junctions,
+                                ports: s.ports,
+                                instances: s.instances,
+                                wires: s
+                                    .wires
+                                    .into_iter()
+                                    .map(|(a, b)| Wire(a.into(), b.into()))
+                                    .collect(),
+                                nets: s
+                                    .nets
+                                    .into_iter()
+                                    .map(|(id, n)| {
+                                        (
+                                            id,
+                                            NetDeclaration {
+                                                endpoints: n
+                                                    .endpoints
+                                                    .into_iter()
+                                                    .map(Into::into)
+                                                    .collect(),
+                                                name: n.name,
+                                                ground: n.ground,
+                                                class: n.class.map(|c| match c {
+                                                    ClassDto::Signal => NetClass::Signal,
+                                                    ClassDto::Power => NetClass::Power,
+                                                    ClassDto::Custom(id) => NetClass::Custom(id),
+                                                }),
+                                            },
+                                        )
+                                    })
+                                    .collect(),
+                            },
+                        )
+                    })
+                    .collect(),
+            },
+        }
+    }
+}
+
+impl Project {
+    /// Validate all definitions, including unreachable ones, and bound hierarchy expansion.
+    pub fn validate(&self) -> Result<(), Error> {
+        fn visit(
+            design: &Design,
+            id: &str,
+            stack: &mut Vec<String>,
+            count: &mut usize,
+        ) -> Result<(), Error> {
+            if stack.len() >= MAX_DEPTH || *count >= MAX_INSTANCES {
+                return Err(Error::Invalid(
+                    "hierarchy exceeds depth or instance limit".into(),
+                ));
+            }
+            if stack.iter().any(|s| s == id) {
+                return Err(Error::Invalid(format!("recursive sheet {id:?}")));
+            }
+            let sheet = design
+                .sheets
+                .get(id)
+                .ok_or_else(|| Error::Invalid(format!("unknown sheet {id:?}")))?;
+            *count += 1;
+            stack.push(id.into());
+            for child in sheet.instances.values() {
+                visit(design, child, stack, count)?;
+            }
+            stack.pop();
+            Ok(())
+        }
+        if self.root.trim().is_empty() {
+            return Err(Error::Invalid("blank root".into()));
+        }
+        for (id, sheet) in &self.design.sheets {
+            if id.trim().is_empty() {
+                return Err(Error::Invalid("blank sheet ID".into()));
+            }
+            sheet
+                .model
+                .validate()
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            visit(&self.design, id, &mut Vec::new(), &mut 0)?;
+            self.design
+                .flatten(id)
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+        }
+        visit(&self.design, &self.root, &mut Vec::new(), &mut 0)?;
+        Ok(())
+    }
+}
+
+/// Decode a bounded JSON document and validate it before returning.
+pub fn from_reader(reader: impl Read) -> Result<Project, Error> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    // Inspect the envelope first so even a future schema receives a useful error.
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let format = value
+        .get("format")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| Error::Invalid("missing string format".into()))?;
+    if format != FORMAT_ID {
+        return Err(Error::UnsupportedFormat(format.into()));
+    }
+    let document: Document = serde_json::from_slice(&bytes)?;
+    // Model serde intentionally tolerates unknown fields and enum variants.
+    // Reject anything it would discard or reinterpret when saving this format.
+    fn preserved(input: &serde_json::Value, output: &serde_json::Value) -> bool {
+        match (input, output) {
+            (serde_json::Value::Object(a), serde_json::Value::Object(b)) => a
+                .iter()
+                .all(|(key, value)| b.get(key).is_some_and(|v| preserved(value, v))),
+            (serde_json::Value::Array(a), serde_json::Value::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| preserved(x, y))
+            }
+            (serde_json::Value::Number(a), serde_json::Value::Number(b)) => {
+                a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| x == y)
+            }
+            _ => input == output,
+        }
+    }
+    let normalized = serde_json::to_value(&document)?;
+    if !preserved(&value, &normalized) {
+        return Err(Error::Invalid("unrecognized or lossy project data".into()));
+    }
+    let project: Project = document.into();
+    project.validate()?;
+    Ok(project)
+}
+
+/// Open and validate a project file. No automatic backup recovery is attempted.
+pub fn load(path: impl AsRef<Path>) -> Result<Project, Error> {
+    from_reader(std::fs::File::open(path)?)
+}
+
+/// Encode deterministically, after validation.
+pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
+    project.validate()?;
+    let mut bytes = serde_json::to_vec_pretty(&Document::from(project))?;
+    bytes.push(b'\n');
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    Ok(bytes)
+}
+
+/// Replace a file using a uniquely created temporary file in the same directory.
+/// The temporary file is synced before replacement; directory durability is not guaranteed.
+pub fn save(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
+    let bytes = to_vec(project)?;
+    let path = path.as_ref();
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(&bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    Ok(())
 }
