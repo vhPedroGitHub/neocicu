@@ -4,8 +4,9 @@
 //! library/namespace. Nothing here is loaded from disk (no persistence in
 //! T-110), resolved against a catalog, or validated for existence. No
 //! third-party catalog is bundled; `library` is just a free-form namespace
-//! string that a later task (e.g. persistence) can resolve. All types are
-//! serde-stable `snake_case`, `#[non_exhaustive]`, and round-trip.
+//! string that persistence resolves via `neocicu_persistence::library`. This
+//! crate itself performs no catalog lookup. All types are serde-stable
+//! `snake_case`, `#[non_exhaustive]`, and round-trip.
 
 use serde::{Deserialize, Serialize};
 
