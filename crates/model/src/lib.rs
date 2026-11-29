@@ -93,6 +93,14 @@
 //! documentation references. It is structural only: the versioned catalog and
 //! all file/import handling remain in `neocicu_persistence::library`, which
 //! resolves bundles through the same exact-version API used by components.
+//!
+//! # T-455 — connectors, switches, relays and protection
+//!
+//! [`library::DeviceDescriptor`] adds declared functional metadata for
+//! connectors, switches, buttons, relays, fuses, TVS, MOV, ESD and breakers:
+//! class, orientation, resting contact state and protection intent. It is a
+//! browsing/validation structure, not a simulation model; no ratings, curves
+//! or simulated electrical behavior are asserted here.
 
 pub mod component;
 pub mod error;

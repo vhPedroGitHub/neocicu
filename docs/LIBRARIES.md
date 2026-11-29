@@ -61,3 +61,44 @@ version label, applies project/global shadowing, and fails as a whole if any
 present reference is missing or ambiguous. Documentation is stored as inert
 text in `Asset::Documentation` and selected with `Selection::documentation`.
 No document path is opened or fetched by the library layer.
+
+## Connectors, switches, relays and protection descriptors
+
+A bundle may carry an optional `neocicu_model::library::DeviceDescriptor`
+(`Bundle::device`). It declares structural metadata for connectors, switches,
+buttons, relays, fuses, TVS diodes, MOVs, ESD suppressors and breakers:
+
+- `DeviceClass`: `connector`, `switch`, `button`, `relay`, `fuse`, `tvs`, `mov`,
+  `esd`, `breaker`, or the forward-compatible `other`.
+- `Directionality`: `not_applicable`, `unidirectional` or `bidirectional`.
+  Only TVS, MOV and ESD entries carry a declared orientation. The value says
+  how a part is intended to be placed; it is **not** an I-V curve or a
+  simulated conduction direction.
+- `NormalState`: `not_applicable`, `normally_open` or `normally_closed`.
+  Switches, buttons and relays declare their unactuated contact form; fuses
+  and breakers declare their intact conducting path as `normally_closed`.
+  It is a static contact description, not a switch event model.
+- `protection`: an optional `ProtectionFunction`, either `overcurrent`
+  (fuse, breaker) or `transient_suppression` (TVS, MOV, ESD). This is a
+  functional label for browsing, not a trip threshold, clamp voltage, energy
+  rating or waveform.
+
+`DeviceClass::category()` maps connectors to `Category::Connector`, switches
+and buttons to `Category::Switch`, relays to `Category::Relay`, and all five
+protection families to `Category::Protection`. `ComponentLibrary::in_class`
+lists bundles declaring a given class in stable id order, and the descriptor
+terms are included in `Bundle::matches`, so searches such as
+`transient_suppression` or `bidirectional` are deterministic. `validate()`
+checks structural consistency: a class must declare the expected protection
+intent (or none for non-protection classes), only shunt suppression families
+may declare orientation, only contact-bearing families may declare a normal
+state, and the bundle category must agree with the class. Unknown serde names
+read as `other` and are accepted without semantic checks so newer catalogues
+remain readable.
+
+The persistence catalog is unchanged: `Catalog::resolve_bundle` still resolves
+only symbol, footprint, 3D, SPICE and documentation references at the bundle's
+exact version. A descriptor is not an asset and adds no SPICE models. This
+layer stores no numeric ratings, datasheet curves or simulation results, and
+it does not claim that a protection device has been simulated. Simulation of
+fuse opening, breaker tripping or transient clamping is outside this task.
