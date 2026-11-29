@@ -54,18 +54,31 @@ pub struct InitialConditions {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Options {
+    /// Initial integration step in seconds.
     pub initial_step: f64,
+    /// Minimum step in seconds.
     pub min_step: f64,
+    /// Maximum step in seconds.
     pub max_step: f64,
+    /// Absolute error tolerance for node and capacitor voltages (V).
     pub abs_tol: f64,
+    /// Absolute local-error tolerance for inductor current state variables (A).
+    pub abs_current_tol: f64,
+    /// Dimensionless relative error tolerance shared by all state variables.
     pub rel_tol: f64,
+    /// Maximum attempted steps.
     pub max_steps: usize,
+    /// Maximum consecutive rejected steps.
     pub max_rejections: usize,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub time: f64,
     pub node_volts: Vec<f64>,
+    /// Capacitor state, keyed by element ID; voltage is `V(a)-V(b)`.
+    pub capacitor_volts: BTreeMap<ElementId, f64>,
+    /// Inductor state, keyed by element ID; current flows from `a` to `b`.
+    pub inductor_amps: BTreeMap<ElementId, f64>,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Work {
@@ -183,6 +196,8 @@ pub fn solve(
     let mut samples = vec![Sample {
         time: start,
         node_volts: v.clone(),
+        capacitor_volts: capv.clone(),
+        inductor_amps: indi.clone(),
     }];
     let mut work = Work {
         linear_solves: 1,
@@ -227,7 +242,7 @@ pub fn solve(
             }
             Err(e) => Err(e),
         };
-        let ((vc, _, _), (vf, cf, ifine)) = match (coarse, fine) {
+        let ((vc, cc, ci), (vf, cf, ifine)) = match (coarse, fine) {
             (Ok(a), Ok(b)) => (a, b),
             _ => {
                 work.rejected_steps += 1;
@@ -239,11 +254,26 @@ pub fn solve(
                 continue;
             }
         };
-        let err = vc
+        let node_error = vc
             .iter()
             .zip(&vf)
             .map(|(a, b)| (a - b).abs() / (o.abs_tol + o.rel_tol * a.abs().max(b.abs())))
             .fold(0.0_f64, f64::max);
+        let cap_error = cc
+            .iter()
+            .map(|(id, a)| {
+                let b = cf[id];
+                (a - b).abs() / (o.abs_tol + o.rel_tol * a.abs().max(b.abs()))
+            })
+            .fold(0.0_f64, f64::max);
+        let inductor_error = ci
+            .iter()
+            .map(|(id, a)| {
+                let b = ifine[id];
+                (a - b).abs() / (o.abs_current_tol + o.rel_tol * a.abs().max(b.abs()))
+            })
+            .fold(0.0_f64, f64::max);
+        let err = node_error.max(cap_error).max(inductor_error);
         if err > 1.0 {
             work.rejected_steps += 1;
             rejects += 1;
@@ -262,6 +292,8 @@ pub fn solve(
         samples.push(Sample {
             time: t,
             node_volts: v.clone(),
+            capacitor_volts: capv.clone(),
+            inductor_amps: indi.clone(),
         });
         h = (h * if err == 0.0 {
             2.0
@@ -277,11 +309,13 @@ fn valid_options(o: Options) -> bool {
         && o.min_step.is_finite()
         && o.max_step.is_finite()
         && o.abs_tol.is_finite()
+        && o.abs_current_tol.is_finite()
         && o.rel_tol.is_finite()
         && o.min_step > 0.0
         && o.initial_step >= o.min_step
         && o.max_step >= o.initial_step
         && o.abs_tol > 0.0
+        && o.abs_current_tol > 0.0
         && o.rel_tol >= 0.0
         && o.max_steps > 0
         && o.max_rejections > 0
@@ -499,13 +533,59 @@ fn advance(
 }
 fn linear(mut a: Vec<Vec<f64>>, mut b: Vec<f64>, initial: bool) -> Result<Vec<f64>, Error> {
     let n = b.len();
+    let mut column_scales = vec![1.0; n];
+
+    // Equilibrate rows, then columns. This removes arbitrary SI-unit magnitude
+    // differences before rank decisions and makes the pivot threshold relative.
+    for i in 0..n {
+        let scale = a[i].iter().map(|value| value.abs()).fold(0.0_f64, f64::max);
+        if !scale.is_finite() || !b[i].is_finite() {
+            return Err(Error::Singular);
+        }
+        if scale == 0.0 {
+            if initial && b[i] != 0.0 {
+                return Err(Error::InitialInconsistent);
+            }
+            continue;
+        }
+        for value in &mut a[i] {
+            *value /= scale;
+        }
+        b[i] /= scale;
+    }
+    for j in 0..n {
+        let scale = a.iter().map(|row| row[j].abs()).fold(0.0_f64, f64::max);
+        if !scale.is_finite() {
+            return Err(Error::Singular);
+        }
+        if scale > 0.0 {
+            column_scales[j] = scale;
+            for row in &mut a {
+                row[j] /= scale;
+            }
+        }
+    }
+    if a.iter().flatten().any(|value| !value.is_finite()) {
+        return Err(Error::Singular);
+    }
+    let mut row_scales: Vec<_> = a
+        .iter()
+        .map(|row| row.iter().map(|value| value.abs()).fold(0.0_f64, f64::max))
+        .collect();
+    let pivot_tolerance = 16.0 * f64::EPSILON * n as f64;
+
     for k in 0..n {
         let p = (k..n)
-            .max_by(|&i, &j| a[i][k].abs().total_cmp(&a[j][k].abs()))
+            .max_by(|&i, &j| {
+                pivot_score(a[i][k], row_scales[i]).total_cmp(&pivot_score(a[j][k], row_scales[j]))
+            })
             .ok_or(Error::Singular)?;
-        if !a[p][k].is_finite() || a[p][k].abs() <= f64::EPSILON {
+        let scaled_pivot = pivot_score(a[p][k], row_scales[p]);
+        if !a[p][k].is_finite() || !scaled_pivot.is_finite() || scaled_pivot <= pivot_tolerance {
             if initial {
-                return Err(if (k..n).any(|i| b[i].abs() > 1e-12) {
+                let rhs_scale = b.iter().map(|value| value.abs()).fold(0.0_f64, f64::max);
+                let rhs_tolerance = pivot_tolerance * rhs_scale;
+                return Err(if (k..n).any(|i| b[i].abs() > rhs_tolerance) {
                     Error::InitialInconsistent
                 } else {
                     Error::InitialNonUnique
@@ -515,6 +595,7 @@ fn linear(mut a: Vec<Vec<f64>>, mut b: Vec<f64>, initial: bool) -> Result<Vec<f6
         }
         a.swap(k, p);
         b.swap(k, p);
+        row_scales.swap(k, p);
         let pivot_row = a[k].clone();
         for i in k + 1..n {
             let f = a[i][k] / a[k][k];
@@ -532,5 +613,19 @@ fn linear(mut a: Vec<Vec<f64>>, mut b: Vec<f64>, initial: bool) -> Result<Vec<f6
             return Err(Error::Singular);
         }
     }
+    for (value, scale) in x.iter_mut().zip(column_scales) {
+        *value /= scale;
+        if !value.is_finite() {
+            return Err(Error::Singular);
+        }
+    }
     Ok(x)
+}
+
+fn pivot_score(pivot: f64, row_scale: f64) -> f64 {
+    if row_scale == 0.0 {
+        0.0
+    } else {
+        pivot.abs() / row_scale
+    }
 }

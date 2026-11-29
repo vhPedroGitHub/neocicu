@@ -170,7 +170,12 @@ invalid input; inconsistent constraints produce `InitialInconsistent` and
 non-unique constraints produce `InitialNonUnique`. No IC is relaxed or
 overridden. Ideal impulses are not modeled. Subsequent integration uses
 backward Euler only. A step-doubling estimate (one full step versus two half
-steps) controls the timestep; rejected trials do not commit state. Breakpoints
+steps) controls the timestep over node voltages, capacitor voltages, and
+inductor currents. `abs_tol` is the absolute voltage-state tolerance (V),
+`abs_current_tol` is the absolute inductor-current tolerance (A), and
+`rel_tol` is a shared dimensionless relative tolerance; each state uses
+`abs_tol + rel_tol * max(abs(coarse), abs(fine))` in its own units. Rejected
+trials do not commit any state. Breakpoints
 must be strictly increasing, inside the requested interval, and are landed on
 exactly. The source callback is sampled at each step's right endpoint, so an
 event value is the post-event/right-continuous value. Duplicate-time PWL knots
@@ -182,7 +187,11 @@ caps on steps and rejections (and fixed maximum dimensions of 256 nodes and
 512 elements). The 1 kOhm/1 uF, 1 V/10 us ramp through 3 ms with a 2 us
 maximum step used 1,540 attempts (1,539 accepted, 1 rejected) and 4,621
 linear solves. These deterministic operation counters bound algorithmic work,
-not elapsed time. Its dense pivoted solve is cubic in the MNA
+not elapsed time. The dense solve row/column-equilibrates the matrix before
+scaled partial pivoting and uses a relative rank threshold of
+`16 * dimension * f64::EPSILON`; zero rows are handled as inconsistent or
+rank-deficient during constrained initialization, not regularized. Its dense
+solve is cubic in the MNA
 dimension; no wall-clock deadline, scalability threshold, nonlinear device,
 trapezoidal/Gear method, or stiff-solver claim is made. T-303 remains open,
 including the acceptance criterion “real-time feasible.”

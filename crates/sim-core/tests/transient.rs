@@ -8,6 +8,7 @@ fn options() -> Options {
         min_step: 1.0e-7,
         max_step: 2.0e-6,
         abs_tol: 1.0e-6,
+        abs_current_tol: 1.0e-4,
         rel_tol: 1.0e-3,
         max_steps: 20_000,
         max_rejections: 100,
@@ -91,6 +92,58 @@ fn rc_ramp_matches_independent_closed_form_and_replays() {
             sample.node_volts[2]
         );
     }
+
+    // Increase R and reduce C by the same factor: tau and node response are unchanged,
+    // while the conductance/capacitance matrix coefficients cross unit-scale ranges.
+    let scale = 1.0e18;
+    let scaled = [
+        elements[0].clone(),
+        Element::Resistor {
+            id: 2,
+            a: Node(1),
+            b: Node(2),
+            ohms: 1_000.0 * scale,
+        },
+        Element::Capacitor {
+            id: 3,
+            a: Node(2),
+            b: Node(0),
+            farads: 1.0e-6 / scale,
+        },
+    ];
+    let scaled_report = solve(
+        3,
+        &scaled,
+        &ic,
+        &source,
+        &[10.0e-6, 0.001, 0.002],
+        0.0,
+        0.003,
+        options(),
+    )
+    .unwrap();
+    for (base, rescaled) in a.samples.iter().zip(&scaled_report.samples) {
+        assert!((base.time - rescaled.time).abs() < 1.0e-12);
+        for (base_v, scaled_v) in base.node_volts.iter().zip(&rescaled.node_volts) {
+            assert!(
+                (base_v - scaled_v).abs() < 2.0e-10,
+                "scale-invariant response mismatch at t={}: {base_v} vs {scaled_v}",
+                base.time
+            );
+        }
+    }
+    let scaled_at_1ms = scaled_report
+        .samples
+        .iter()
+        .find(|sample| sample.time == 0.001)
+        .unwrap();
+    let v_at_rise = (rise - tau * (1.0 - (-rise / tau).exp())) / rise;
+    let analytic_1ms = 1.0 - (1.0 - v_at_rise) * (-(0.001 - rise) / tau).exp();
+    assert!(
+        (scaled_at_1ms.node_volts[2] - analytic_1ms).abs() < 2.0e-4,
+        "scaled RC got {}, analytic {analytic_1ms}",
+        scaled_at_1ms.node_volts[2]
+    );
 }
 
 #[test]
@@ -142,6 +195,57 @@ fn rl_step_matches_independent_closed_form_and_breakpoint_is_post_event() {
         "actual={current}, expected={expected}"
     );
     assert!(report.work.attempted_steps <= options().max_steps);
+}
+
+#[test]
+fn constrained_node_voltage_does_not_hide_inductor_current_lte() {
+    // Ideal source fixes the only node exactly at both coarse and fine endpoints.
+    // Its 1 kV/s ramp drives L=1 mH; the analytic current is k*t^2/(2L).
+    let elements = [
+        Element::VoltageSource {
+            id: 1,
+            a: Node(1),
+            b: Node(0),
+        },
+        Element::Inductor {
+            id: 2,
+            a: Node(1),
+            b: Node(0),
+            henries: 1.0e-3,
+        },
+    ];
+    let ic = InitialConditions {
+        capacitor_volts: BTreeMap::new(),
+        inductor_amps: BTreeMap::from([(2, 0.0)]),
+    };
+    let source = |id, t: f64| if id == 1 { 1_000.0 * t } else { 0.0 };
+    let tight = Options {
+        initial_step: 1.0e-3,
+        min_step: 1.0e-8,
+        max_step: 1.0e-3,
+        abs_tol: 1.0e-8,
+        abs_current_tol: 1.0e-8,
+        rel_tol: 1.0e-5,
+        max_steps: 100_000,
+        max_rejections: 100,
+    };
+    let report = solve(2, &elements, &ic, &source, &[], 0.0, 1.0e-3, tight).unwrap();
+    assert!(
+        report.work.rejected_steps > 0,
+        "current-only LTE must reject the initial coarse trial"
+    );
+    assert!(
+        report.work.accepted_steps > 10,
+        "the controller should refine the current trajectory"
+    );
+    let end = report.samples.last().unwrap();
+    assert_eq!(end.node_volts[1], 1.0);
+    let expected_amps = 1_000.0 * (1.0e-3_f64).powi(2) / (2.0 * 1.0e-3);
+    let actual_amps = end.inductor_amps[&2];
+    assert!(
+        (actual_amps - expected_amps).abs() < 2.0e-3,
+        "actual current {actual_amps} A differs from analytic {expected_amps} A"
+    );
 }
 
 #[test]
