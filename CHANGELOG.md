@@ -1,15 +1,19 @@
 # Changelog
 
-> Status: latest published release `v0.1.5`. Publication is complete only
-> after the GitHub Release and GitHub Pages workflows finish successfully.
+> See [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases)
+> for published versions and downloadable artifacts.
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
 ### Added
-- Deterministic seeded DC property tests for 128 series/parallel networks,
-  including analytic solutions, Kirchhoff, permutations, signs and scaling (T-009).
+- Unsigned Linux amd64 Debian package with computed runtime dependencies and
+  native CI package verification (T-801).
+
+## [0.1.6] - 2026-11-29
+
+### Added
 - Independent Norton DC golden and Rust checks on both dense and sparse
   backends, with KCL/KVL, power and residual verification (T-009).
 - Read-only Ubuntu CI checks for Python fixture tests and a real divider/RC
@@ -18,31 +22,13 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 - Documentation and landing status reconciled with the merged implementation:
   linear DC, sparse LU, desktop shell, persistence, libraries, history,
   observability and supply-chain checks.
-- Cross-platform packaging hardening (T-801): `scripts/package-portable.sh`,
-  `scripts/checksums.sh`, `scripts/verify-checksums.sh`,
-  `scripts/assert-checksum-file-set.sh`, `scripts/verify-zip.sh`,
-  `scripts/package-deb.sh`; portable Windows `.zip` in addition to `.tar.gz`;
-  **unsigned Linux amd64 `.deb`** (no maintainer scripts; `dpkg-shlibdeps`
-  runtime `Depends`; added to checksums + release assets; metadata/extraction/
-  install smoke on disposable runner); combined `SHA256SUMS` manifest;
-  SHA-256 for every release artifact incl. the CycloneDX SBOM; SBOM verified
-  against an upstream checksum generated before artifact upload; exact
-  expected-file-set check per downloaded platform manifest before regenerating
-  checksums; ZIP integrity validation; reproducible tar metadata where GNU tar
-  is available; artifacts verified before upload and release; non-publishing
-  native `packaging-verify.yml`. `docs/PACKAGING-T801.md`: original installer
-  acceptance retained + smallest real unsigned installer proposal + reusable
-  work on `origin/feature/t-801-platform-packaging`.
+- Portable Windows `.zip` alongside `.tar.gz`, a combined `SHA256SUMS`
+  manifest covering the archives and CycloneDX SBOM, and native CI
+  verification on Linux, Windows and both macOS architectures (T-801).
 
 ### Changed
-- Release packaging steps moved out of `.github/workflows/release.yml` inline
-  shell into tested `scripts/` (T-801); checksum verification now covers every
-  artifact and re-verifies after download; original installer acceptance
-  retained, not claimed done. No signing, notarization, auto-update or per-OS
-  installers are claimed as shipped.
-- Task board updated: T-010, T-101, T-301 and T-811 are done; T-009 remains
-  in progress in the queue pending coordinator acceptance of the re-scoped
-  report-only criteria.
+- Release packaging now verifies per-platform manifests and archive integrity
+  after download and checks the SBOM against its upstream digest (T-801).
 
 ### Notes
 - No installers, signatures, MCP tools, nonlinear/transient/AC simulation,
