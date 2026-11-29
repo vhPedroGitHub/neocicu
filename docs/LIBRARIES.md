@@ -118,8 +118,10 @@ holds the endpoint values outside the knot range, interpolates linearly, and
 uses the last value at duplicate-time steps. Pulses use linear ramps, an
 instantaneous edge for zero ramp duration, delay before the first edge, and
 periodic phases; pulse width includes the rise and the falling ramp begins at
-`delay + width`. Pulse descriptors whose rise exceeds width or whose fall
-extends past the period are rejected by the evaluator.
+`delay + width`. Width must be at least the rise duration, and width plus fall
+must fit within the period; these relationships are validated using
+overflow-safe comparisons. Exact ramp boundaries are inclusive at the start
+and exclusive at the end, while zero-duration ramps are instantaneous edges.
 
 This API only evaluates the ideal source value; it does not drive analog
 transient analysis. AC phasors and noise are not evaluated. File data can be

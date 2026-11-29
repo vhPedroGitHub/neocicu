@@ -151,18 +151,15 @@ impl PreparedWaveform {
 /// last value at that time wins; elsewhere interpolation is linear. Pulse
 /// ramps are linear, begin at `delay_s`, and repeat at `period_s`; the high
 /// interval is `[delay + rise, delay + width)`, then a fall ramp starts at
-/// `delay + width`. A zero rise/fall is an instantaneous edge.
+/// `delay + width`. A zero rise/fall is an instantaneous edge. Width includes
+/// the rise, and width plus fall must fit in one period (checked without
+/// overflowing).
 pub fn evaluate(source: &SourceSpec, time_s: f64) -> Result<f64, EvaluationError> {
     if !time_s.is_finite() || time_s < 0.0 {
         return Err(EvaluationError::InvalidTime);
     }
     if source.validate("source").is_err() {
         return Err(EvaluationError::Unsupported);
-    }
-    if let Waveform::Pulse(w) = &source.waveform {
-        if w.width_s < w.rise_s || w.width_s + w.fall_s > w.period_s {
-            return Err(EvaluationError::Unsupported);
-        }
     }
     let value = match &source.waveform {
         Waveform::Dc(w) => w.level,
@@ -195,7 +192,7 @@ fn pulse(w: &PulseWaveform, t: f64) -> f64 {
         return w.pulsed;
     }
     let fall_start = w.width_s;
-    if w.fall_s > 0.0 && phase < fall_start + w.fall_s {
+    if w.fall_s > 0.0 && phase >= fall_start && phase - fall_start < w.fall_s {
         return w.pulsed - delta * ((phase - fall_start) / w.fall_s);
     }
     w.initial
@@ -289,6 +286,56 @@ mod tests {
         assert_eq!(evaluate(&s, 4.), Ok(3.));
         assert_eq!(evaluate(&s, 5.), Ok(-1.));
         assert_eq!(evaluate(&s, 6.), Ok(-1.));
+    }
+
+    #[test]
+    fn pulse_exact_edges_and_zero_ramps_are_defined() {
+        let pulse = PulseWaveform {
+            initial: 0.,
+            pulsed: 10.,
+            delay_s: 2.,
+            rise_s: 1.,
+            fall_s: 1.,
+            width_s: 3.,
+            period_s: 5.,
+        };
+        let s = spec(Waveform::Pulse(pulse));
+        assert_eq!(evaluate(&s, 2.), Ok(0.));
+        assert_eq!(evaluate(&s, 3.), Ok(10.));
+        assert_eq!(evaluate(&s, 5.), Ok(10.));
+        assert_eq!(evaluate(&s, 6.), Ok(0.));
+        assert_eq!(evaluate(&s, 7.), Ok(0.));
+
+        let instantaneous = PulseWaveform {
+            initial: 0.,
+            pulsed: 10.,
+            delay_s: 1.,
+            rise_s: 0.,
+            fall_s: 0.,
+            width_s: 2.,
+            period_s: 3.,
+        };
+        let s = spec(Waveform::Pulse(instantaneous));
+        assert_eq!(evaluate(&s, 1.), Ok(10.));
+        assert_eq!(evaluate(&s, 3.), Ok(0.));
+        assert_eq!(evaluate(&s, 4.), Ok(10.));
+    }
+
+    #[test]
+    fn pulse_rejects_finite_timing_whose_sum_overflows() {
+        let pulse = PulseWaveform {
+            initial: 0.,
+            pulsed: 1.,
+            delay_s: 0.,
+            rise_s: 0.,
+            fall_s: f64::MAX,
+            width_s: f64::MAX,
+            period_s: f64::MAX,
+        };
+        assert_eq!(
+            evaluate(&spec(Waveform::Pulse(pulse)), 1.),
+            Err(EvaluationError::Unsupported)
+        );
     }
 
     #[test]
