@@ -38,7 +38,7 @@ and 3D are goals, not shipped functionality.
 
 77 tasks in `tasks/`. Phases (see `tasks/board.md`):
 
-- **0 Foundations** — done: workspace, CI, git flow, release + task marking, landing, public repo, observability; in progress: test coverage report.
+- **0 Foundations** — done: workspace, CI, git flow, release + task marking, landing, public repo, observability, report-only code-coverage artifact and pinned-ngspice fixture CI; in progress: broader SPICE corpus and formal T-009 acceptance. No coverage of unimplemented analyses is claimed.
 - **1 Core model & persistence** — done: component model, units/expressions, netlist, `.ncic`, undo, libraries, multi-sheet/variants.
 - **2 Schematic capture** — planned: editor, symbols, wiring/buses, hierarchy, ERC, BOM, exports.
 - **3 Real-time simulation & realism** — done: linear MNA DC with sparse LU; planned: nonlinear + adaptive transient + AC + noise + Monte-Carlo + temperature + parasitics + EMI + digital + mixed-signal + real-time + virtual meters + SPICE compat + testbench + GPU + **real-world effects framework**.

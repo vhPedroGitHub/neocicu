@@ -1,9 +1,10 @@
 # Pruebas de verificación del simulador
 
-Guía de fixtures *golden*, pruebas de propiedades del solver DC, contraste
-opcional con **ngspice** e informe de cobertura local. T-009 ya dispone de
-propiedades, dos goldens DC consumidos por Rust y un informe de cobertura
-*report-only*; la publicación de cobertura como job de CI no está incluida.
+Guía de fixtures *golden*, pruebas de propiedades del solver DC, contraste con
+**ngspice** e informe de cobertura *report-only*. T-009 dispone de propiedades
+deterministas, dos referencias DC consumidas por Rust, contraste ngspice en CI y
+un informe de cobertura publicado como artefacto sin umbral. El porcentaje mide
+sólo código ejecutado por estos tests; no cubre análisis aún no implementados.
 
 ## 1. Objetivo y alcance
 
@@ -14,13 +15,13 @@ propiedades, dos goldens DC consumidos por Rust y un informe de cobertura
   y `dc_properties.rs` comprueba 128 redes deterministas serie/paralelo:
   solución analítica, Kirchhoff, permutaciones de ID, signos y escalado. Los
   fixtures RC se contrastan con ngspice real mediante `tests/verify_ngspice.py`.
-- `scripts/coverage.sh` genera un informe de cobertura local (texto, LCOV y
-  HTML) con las herramientas LLVM del toolchain fijado, sin dependencias Cargo
-  nuevas ni red. No hay umbral de cobertura ni job de CI; la medición local se
-  documenta en §11 y no se presenta como gate.
-- Quedan pendientes la publicación del informe en CI, más fixtures (AC, DC
-  sweep, noise, `.model`/`.subckt`, Monte-Carlo) y el contraste ngspice
-  automatizado en CI.
+- `scripts/coverage.sh` genera un informe de cobertura (texto, LCOV, HTML y
+  `llvm-cov.stderr`) con las herramientas LLVM del toolchain activo/stable, sin
+  dependencias Cargo nuevas ni red al ejecutarse. Un job de CI separado hace
+  `cargo fetch --locked` antes del script y sube sólo esos archivos de informe;
+  no hay umbral ni gate. La medición se documenta en §11.
+- Quedan pendientes más fixtures (AC, DC sweep, noise, `.model`/`.subckt`,
+  Monte-Carlo). No se afirma cobertura de código para análisis no implementados.
 
 ## 2. Dónde viven las cosas
 
@@ -174,9 +175,10 @@ sin validarla independientemente.
    `dc_properties.rs` añade una familia determinista con semilla fija.
    Determinismo obligatorio.
 6. **Cobertura:** `scripts/coverage.sh` (§11) ejecuta la misma batería con
-   instrumentación LLVM y escribe texto, LCOV y HTML en un subdirectorio
-   único `target/coverage/run-*/`. Es un informe local; no fija umbral y no
-   modifica `cargo test --workspace`.
+   instrumentación LLVM y escribe texto, LCOV, HTML y los avisos de llvm-cov
+   en un subdirectorio único `target/coverage/run-*/`. El job de CI publica
+   sólo esos archivos como artefacto, sin umbral y sin modificar
+   `cargo test --workspace`.
 7. **Verificación completa** (AGENTS.md):
 
    ```sh
@@ -194,6 +196,11 @@ Desde la raíz:
 python3 -m unittest discover -s tests -p 'test_verify_ngspice.py'
 python3 tests/verify_ngspice.py
 ```
+
+En CI, `.github/workflows/ci.yml` usa `ubuntu-24.04` y fija el paquete
+`ngspice=42+ds-3build1` (`ngspice-42` verificado en la salida de `--version`)
+para ejecutar ambos comandos. El job no usa secretos y tiene permisos
+`contents: read`.
 
 El segundo comando imprime la versión completa y devuelve **0** para contraste
 superado, **1** para error o discrepancia y **2** si falta ngspice (o se
@@ -241,19 +248,21 @@ son propuestas y una discrepancia requiere investigación, no regeneración cieg
   `=7.5`, `I=2.5 mA`, `P=25 mW`; Norton `V(a)=8 V`, `V(b)=6 V`,
   `I(R1)=I(R3)=1 mA`, `I(R2)=2 mA`, `P=24 mW`; RC con las fórmulas por tramos
   de §3 y precisión decimal de 40 dígitos. Las pruebas verifican continuidad
-  y CSV, y los goldens DC se comprueban con KCL/KVL y residuales.
+  y CSV, y las referencias DC (netlists + analítica) se comprueban con
+  KCL/KVL y residuales; no se almacena salida del solver como golden.
 - `cargo test --workspace` incluye `linear_dc.rs` (divisor + Norton, con
   `Sparse` y `Dense`), `sparse_dc.rs` y `dc_properties.rs` (128 casos con
   semilla fija); el verificador Python tiene seis pruebas sin ngspice.
-- Contraste real: ngspice 47 supera el verificador completo con tolerancias
-  sin relajar; el resultado exacto y la versión quedan registrados en §8.
-- Informe de cobertura generado localmente con `scripts/coverage.sh` (§11);
-  no hay job de cobertura en CI ni umbral. La disponibilidad de ngspice
-  depende del entorno de ejecución (§8).
+- Contraste real: ngspice 47 supera localmente el verificador completo con
+  tolerancias sin relajar; CI usa `ngspice=42+ds-3build1` en Ubuntu 24.04
+  (§8). La disponibilidad local de ngspice sigue dependiendo del entorno.
+- Informe de cobertura generado por `scripts/coverage.sh` (§11) y publicado
+  como artefacto por un job de CI separado, sin umbral ni gate.
 
 ## 11. Informe de cobertura (report-only)
 
-Preparación única, ligada al toolchain del repo (`rust-toolchain.toml`):
+Preparación única para el toolchain activo/stable (`rust-toolchain.toml` no
+fija `channel`; el MSRV se declara en `Cargo.toml`):
 
 ```sh
 rustup component add llvm-tools-preview
@@ -268,16 +277,21 @@ scripts/coverage.sh
 ```
 
 Salidas en `target/coverage/run-XXXXXXXX/` (ignorado por git): `report.txt`
-(tabla llvm-cov), `lcov.info`, `html/index.html`, `test.log`, los binarios y los
-profiles de esa ejecución. Cada invocación crea su directorio con `mktemp` y
-usa un `CARGO_TARGET_DIR` exclusivo: **no se elimina ni se sobrescribe nada
-preexistente**. `NEOCICU_COVERAGE_DIR` solo puede nombrar un directorio no
-symlink dentro del repositorio (ni la raíz, ni `$HOME`, ni `.git`); cualquier
-valor inseguro se rechaza antes de crear nada. Los perfiles de compilación se
-escriben en `profiles-compile/` y no se fusionan; solo se agregan los de
-ejecución en `profiles-runtime/`. El informe excluye dependencias y `std`,
-incluye también los archivos `crates/*/tests/*.rs` y los `main.rs` sin prueba
-de su función `main` aparecen al 0 %. Ningún fixture se borra ni se reescribe.
+(tabla llvm-cov), `lcov.info`, `html/index.html`, `test.log`,
+`llvm-cov.stderr` (avisos reales de `report`/`export`/`show`), los binarios y
+los profiles de esa ejecución. El script imprime `COVERAGE_RUN_DIR=…` para que
+el job de CI seleccione ese directorio y suba **sólo** los archivos de informe,
+nunca `target/`, binarios ni profiles. Cada invocación crea su directorio con
+`mktemp` y usa un `CARGO_TARGET_DIR` exclusivo: **no se elimina ni se
+sobrescribe nada preexistente**. `NEOCICU_COVERAGE_DIR` solo puede nombrar un
+directorio no symlink dentro del repositorio (ni la raíz, ni `$HOME`, ni
+`.git`); cualquier valor inseguro se rechaza antes de crear nada. Un valor
+personalizado dentro del repo puede no estar ignorado por git: no lo versiones.
+Los perfiles de compilación se escriben en `profiles-compile/` y no se fusionan;
+solo se agregan los de ejecución en `profiles-runtime/`. El informe excluye
+dependencias y `std`, incluye también los archivos `crates/*/tests/*.rs` y los
+`main.rs` sin prueba de su función `main` aparecen al 0 %. Ningún fixture se
+borra ni se reescribe.
 
 Medición local de T-009 (2026-11-29, `rustc 1.97.0`, `llvm-cov
 22.1.6-rust-1.97.0-stable`, rama `feature/t-009-testing-infra`, todos los tests
@@ -289,10 +303,11 @@ mismatched data`; con `--dump` se identificaron tres `hash-mismatch` con hash
 `0x0` en símbolos de la dependencia `tracing_core` (`LevelFilter::current` dos
 veces y una comparación `le` entre `Level` y `LevelFilter`), excluidos del
 informe por el filtro de rutas; no aparece ninguna función de `crates/`.
-llvm-cov no puede
-atribuir los contadores de esas funciones, por lo que estas cifras son una
-medición puntual y no una garantía de cobertura completa. El aviso se conserva,
-sin silenciarlo ni presentarlo como gate. Estas cifras no son un umbral ni una
-medición de CI; pueden cambiar con el código o el toolchain. La integración
-como artefacto de CI requiere aprobación del coordinador y no se realizaron
-cambios en `.github/workflows/`.
+llvm-cov no puede atribuir los contadores de esas funciones, por lo que estas
+cifras son una medición puntual y no una garantía de cobertura completa. El
+aviso se conserva en `llvm-cov.stderr`, sin silenciarlo ni presentarlo como
+gate. Estas cifras no son un umbral; el job de CI publica la medición del
+toolchain de ese run y el resultado puede cambiar con el código o el toolchain.
+El porcentaje describe código ejecutado por la batería actual del workspace; no
+implica cobertura ni disponibilidad de análisis no implementados (no lineal,
+transitorio, AC, digital, MCU o 3D).

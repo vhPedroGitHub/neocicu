@@ -81,7 +81,7 @@
       </p>
       <div class="grid">
         <article class="card"><h3>Available: linear DC MNA</h3><p>Ideal resistor and independent source networks, explicit ground and stable pin roles, dense/sparse backends and KCL/constraint diagnostics.</p></article>
-        <article class="card"><h3>Available: checked references</h3><p>Analytic divider and RC fixtures, seeded DC property tests and an optional contrast against real ngspice. Tolerances are published; failures are not hidden.</p></article>
+        <article class="card"><h3>Available: checked references</h3><p>Analytic divider, Norton and RC fixtures, seeded DC property tests, read-only CI with pinned ngspice 42 and a report-only code-coverage artifact. Tolerances are published; failures are not hidden.</p></article>
         <article class="card"><h3>Roadmap: nonlinear + transient</h3><p>Newton-Raphson, gmin/source stepping, adaptive timestep, LTE control, event breakpoints and stiff solvers.</p></article>
         <article class="card"><h3>Roadmap: AC + SPICE compatibility</h3><p>Small-signal sweep, Bode, `.model`/`.subckt`, SPICE3/XSPICE and independent simulator contrast.</p></article>
         <article class="card"><h3>Roadmap: real-world effects</h3><p>Tolerances, mismatch, noise (thermal/flicker/shot), drift, aging, temperature, self-heating, parasitics, power integrity, EMI/crosstalk and failure-mode injection.</p></article>
@@ -152,7 +152,7 @@
         </article>
         <article class="card">
           <h3><span class="roadmap-status status-partial">In progress</span> Verification &amp; release hardening</h3>
-          <p>Analytic fixtures, seeded solver properties and ngspice contrast are available. A coverage report, installers and signing are not finished.</p>
+          <p>Analytic fixtures, seeded solver properties, pinned-ngspice CI checks and a report-only code-coverage artifact are available; installers and signing are not. Nonlinear, transient, AC and mixed-signal analysis remain planned.</p>
         </article>
         <article class="card">
           <h3><span class="roadmap-status status-partial">Available</span> Linear DC simulation</h3>

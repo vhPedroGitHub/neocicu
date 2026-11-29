@@ -10,13 +10,19 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 ### Added
 - Deterministic seeded DC property tests for 128 series/parallel networks,
   including analytic solutions, Kirchhoff, permutations, signs and scaling (T-009).
+- Independent Norton DC golden and Rust checks on both dense and sparse
+  backends, with KCL/KVL, power and residual verification (T-009).
+- Read-only Ubuntu CI checks for Python fixture tests and a real divider/RC
+  corpus pinned to ngspice 42, plus a separate report-only LLVM code-coverage
+  artifact with no threshold (T-009).
 - Documentation and landing status reconciled with the merged implementation:
   linear DC, sparse LU, desktop shell, persistence, libraries, history,
   observability and supply-chain checks.
 
 ### Changed
 - Task board updated: T-010, T-101, T-301 and T-811 are done; T-009 remains
-  in progress until a coverage report is integrated.
+  in progress in the queue pending coordinator acceptance of the re-scoped
+  report-only criteria.
 
 ### Notes
 - No installers, signatures, MCP tools, nonlinear/transient/AC simulation,

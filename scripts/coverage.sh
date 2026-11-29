@@ -110,19 +110,26 @@ done < "$run_dir/test-binaries.txt"
 # Keep the report scoped to this workspace, excluding dependencies and std.
 ignore='(^|/)(rustc|registry|git|rustlib|rustup|\.cargo)/'
 
+# Keep llvm-cov's stderr (including any mismatch warnings) with the report.
+: > "$run_dir/llvm-cov.stderr"
 "$cov" report "${object_args[@]}" \
   --instr-profile="$run_dir/default.profdata" \
-  --ignore-filename-regex="$ignore" | tee "$run_dir/report.txt"
+  --ignore-filename-regex="$ignore" \
+  2> >(tee "$run_dir/llvm-cov.stderr" >&2) | tee "$run_dir/report.txt"
 "$cov" export "${object_args[@]}" \
   --instr-profile="$run_dir/default.profdata" \
-  --format=lcov --ignore-filename-regex="$ignore" > "$run_dir/lcov.info"
+  --format=lcov --ignore-filename-regex="$ignore" \
+  2>> "$run_dir/llvm-cov.stderr" > "$run_dir/lcov.info"
 "$cov" show "${object_args[@]}" \
   --instr-profile="$run_dir/default.profdata" \
   --format=html --output-dir="$run_dir/html" \
-  --ignore-filename-regex="$ignore" > /dev/null
+  --ignore-filename-regex="$ignore" \
+  2>> "$run_dir/llvm-cov.stderr" > /dev/null
 
+echo "COVERAGE_RUN_DIR=$run_dir"
 echo "Coverage report (report-only; no threshold is enforced):"
 echo "  $run_dir/report.txt"
 echo "  $run_dir/lcov.info"
 echo "  $run_dir/html/index.html"
 echo "  $run_dir/test.log"
+echo "  $run_dir/llvm-cov.stderr"
