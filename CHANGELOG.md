@@ -7,6 +7,17 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-29
+
+### Added
+- 128 deterministic series/parallel DC circuits with independent analytical,
+  Kirchhoff, permutation, sign and scaling oracles, checked against the
+  current sparse solver (T-009 follow-up).
+
+### Notes
+- This test-only release does not close T-009: coverage reporting is still
+  missing. No production code, dependencies or workflows changed.
+
 ## [0.1.5] - 2026-11-29
 
 ### Added

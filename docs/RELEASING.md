@@ -27,8 +27,9 @@ changelog and document compatibility or migration implications.
 
 `CHANGELOG.md` records the published **0.1.0 scaffold**, **0.1.1 supply-chain
 hardening**, **0.1.2 library resolution**, **0.1.3 workspace variants** and
-**0.1.4 undo/redo integration** and **0.1.5 component library** releases.
-Keep an `[Unreleased]` section for unreleased work and follow
+**0.1.4 undo/redo integration**, **0.1.5 component library** and
+**0.1.6 seeded DC properties** releases. Keep an `[Unreleased]` section for
+unreleased work and follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); only move entries
 into a dated version section when preparing that release.
 
