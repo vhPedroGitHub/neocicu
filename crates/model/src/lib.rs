@@ -100,6 +100,14 @@
 //! [`library::Bundle`]: signal quantity, application role, waveform shape, and
 //! file provenance for file-driven stimuli. It describes data only; it does not
 //! evaluate waveforms, read files, or claim simulated behavior.
+//!
+//! # T-455 — connectors, switches, relays and protection
+//!
+//! [`library::DeviceDescriptor`] adds declared functional metadata for
+//! connectors, switches, buttons, relays, fuses, TVS, MOV, ESD and breakers:
+//! class, orientation, resting contact state and protection intent. It is a
+//! browsing/validation structure, not a simulation model; no ratings, curves
+//! or simulated electrical behavior are asserted here.
 
 pub mod component;
 pub mod error;
