@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Build an unsigned, per-user Windows NSIS installer from prebuilt x86_64 binaries."""
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PAYLOAD_FILES = ("neocicu.exe", "neocicu-cli.exe", "neocicu-mcp.exe", "LICENSE", "README.md")
+TAG_PATTERN = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+
+
+def validate_inputs(bin_dir: Path) -> None:
+    if not bin_dir.is_dir():
+        raise ValueError(f"binary directory does not exist: {bin_dir}")
+    for name in PAYLOAD_FILES:
+        path = bin_dir / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"missing, empty, or non-regular input file: {path}")
+    for name in PAYLOAD_FILES[:3]:
+        data = (bin_dir / name).read_bytes()
+        if len(data) < 64 or data[:2] != b"MZ":
+            raise ValueError(f"not a Windows PE executable (missing MZ header): {bin_dir / name}")
+        pe_offset = int.from_bytes(data[0x3C:0x40], "little")
+        if pe_offset + 6 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\0\0":
+            raise ValueError(f"not a Windows PE executable (missing PE signature): {bin_dir / name}")
+        machine = int.from_bytes(data[pe_offset + 4:pe_offset + 6], "little")
+        if machine != 0x8664:
+            raise ValueError(f"executable is not x86_64 (COFF machine 0x{machine:04x}): {bin_dir / name}")
+
+
+def build(bin_dir: Path, output: Path, tag: str, makensis: str) -> None:
+    if not TAG_PATTERN.fullmatch(tag):
+        raise ValueError("tag must have the form vMAJOR.MINOR.PATCH")
+    validate_inputs(bin_dir)
+    output = output.resolve()
+    if output.suffix.lower() != ".exe":
+        raise ValueError("output must have an .exe suffix")
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"refusing to overwrite existing output: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="neocicu-nsis-") as temporary:
+        stage = Path(temporary)
+        payload = stage / "payload"
+        payload.mkdir()
+        for name in PAYLOAD_FILES:
+            shutil.copyfile(bin_dir / name, payload / name)
+        command = [
+            makensis,
+            f"/DOUTPUT={output}",
+            f"/DPAYLOAD={payload}",
+            f"/DVERSION={tag[1:]}",
+            str(HERE / "neocicu.nsi"),
+        ]
+        subprocess.run(command, cwd=stage, check=True)
+    if not output.is_file() or output.stat().st_size == 0:
+        raise ValueError(f"makensis did not produce a non-empty installer: {output}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin-dir", required=True, type=Path, help="directory containing the three prebuilt .exe files and docs")
+    parser.add_argument("--output", required=True, type=Path, help="new installer .exe path; existing files are never overwritten")
+    parser.add_argument("--tag", required=True, help="version tag in vMAJOR.MINOR.PATCH form")
+    parser.add_argument("--makensis", default="makensis", help="makensis executable (or its explicit path)")
+    args = parser.parse_args()
+    try:
+        build(args.bin_dir, args.output, args.tag, args.makensis)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"Windows NSIS packaging failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

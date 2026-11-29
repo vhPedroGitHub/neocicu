@@ -56,6 +56,48 @@ jobs:
             v0.0.0 "$name" "${{ matrix.target }}" "${{ matrix.os }}" \
             "target/${{ matrix.target }}/release" dist
           ls -la dist
+      # NSIS installer verification runs only on disposable native Windows CI.
+      - name: Windows NSIS Python regressions
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: python -m unittest scripts.packaging.test_windows_nsis -v
+      - name: Install and verify pinned NSIS
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Chocolatey failed to install NSIS 3.11" }
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis -PathType Leaf)) {
+            throw "NSIS 3.11 makensis.exe was not found at $makensis"
+          }
+          $version = (& $makensis /VERSION | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v?3\.11(?:\.0)?$') {
+            throw "Expected NSIS 3.11, got '$version'"
+          }
+          "Verified makensis $version at $makensis"
+      - name: Build NSIS installer from release binaries
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $inputDir = Join-Path $env:RUNNER_TEMP 'neocicu-nsis-input'
+          New-Item -ItemType Directory -Force -Path $inputDir | Out-Null
+          $releaseDir = 'target\x86_64-pc-windows-msvc\release'
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe')) {
+            Copy-Item -LiteralPath (Join-Path $releaseDir $name) -Destination $inputDir
+          }
+          Copy-Item -LiteralPath 'LICENSE', 'README.md' -Destination $inputDir
+          $installer = Join-Path $PWD 'dist\neocicu-v0.0.0-windows-x86_64-setup.exe'
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          python scripts/packaging/windows-nsis.py `
+            --bin-dir $inputDir `
+            --output $installer `
+            --tag v0.0.0 `
+            --makensis $makensis
+          if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "NSIS installer was not produced"
+          }
       # Linux unsigned .deb (T-801). Reuses scripts/package-deb.sh.
       - name: Package .deb (Linux amd64, unsigned)
         if: matrix.os == 'ubuntu-latest'
@@ -77,6 +119,8 @@ jobs:
           if [ "$name" = "windows-x86_64" ]; then
             artifacts+=("dist/neocicu-${tag}-${name}.zip")
             expected+=("neocicu-${tag}-${name}.zip")
+            artifacts+=("dist/neocicu-${tag}-${name}-setup.exe")
+            expected+=("neocicu-${tag}-${name}-setup.exe")
             bash scripts/verify-zip.sh "${artifacts[1]}"
           fi
           if [ "$name" = "linux-x86_64" ]; then
@@ -89,6 +133,47 @@ jobs:
           bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
           bash scripts/assert-checksum-file-set.sh dist "SHA256SUMS-${name}.txt" "${expected[@]}"
           test -s "dist/SHA256SUMS-${name}.txt"
+      - name: Windows NSIS silent install + uninstall smoke
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'neocicu-nsis-smoke'
+          $outsideSentinel = Join-Path $env:RUNNER_TEMP 'neocicu-unrelated-sentinel.txt'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Neocicu\Neocicu.lnk'
+          if (Test-Path -LiteralPath $installDir) { throw "Smoke install path already exists" }
+          if (Test-Path -LiteralPath $shortcut) { throw "Smoke shortcut path already exists" }
+          Set-Content -LiteralPath $outsideSentinel -Value 'preserve-me' -NoNewline
+          $installer = Join-Path $PWD 'dist\neocicu-v0.0.0-windows-x86_64-setup.exe'
+          # NSIS requires /D to be the last argument and unquoted.
+          $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Silent NSIS install failed: $($install.ExitCode)" }
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'uninstall.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installDir $name) -PathType Leaf)) {
+              throw "Installed file missing: $name"
+            }
+          }
+          if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw "Start Menu shortcut missing" }
+          $cliOutput = & (Join-Path $installDir 'neocicu-cli.exe') --version
+          if ($LASTEXITCODE -ne 0 -or ($cliOutput -join "`n") -notmatch 'neocicu-cli scaffold') {
+            throw "Installed CLI smoke failed: $cliOutput"
+          }
+          Set-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Value 'preserve-me' -NoNewline
+          $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Silent NSIS uninstall failed: $($uninstall.ExitCode)" }
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'uninstall.exe')) {
+            if (Test-Path -LiteralPath (Join-Path $installDir $name)) { throw "Uninstall left installed file: $name" }
+          }
+          if (Test-Path -LiteralPath $shortcut) { throw "Uninstall left Start Menu shortcut" }
+          if ((Get-Content -LiteralPath $outsideSentinel -Raw) -ne 'preserve-me') {
+            throw "Uninstall changed unrelated external sentinel"
+          }
+          if ((Get-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Raw) -ne 'preserve-me') {
+            throw "Uninstall changed unrelated in-directory sentinel"
+          }
+          Remove-Item -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt')
+          if (Get-ChildItem -LiteralPath $installDir -Force) { throw "Uninstall left unexpected files" }
+          Remove-Item -LiteralPath $installDir
+          Remove-Item -LiteralPath $outsideSentinel -Force
       # Read-only package metadata, integrity, extraction + CLI smoke.
       - name: .deb metadata, integrity, extraction + CLI smoke
         if: matrix.os == 'ubuntu-latest'
