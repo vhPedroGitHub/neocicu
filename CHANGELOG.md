@@ -7,6 +7,10 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+### Added
+- Unsigned Linux amd64 Debian package with computed runtime dependencies and
+  native CI package verification (T-801).
+
 ## [0.1.6] - 2026-11-29
 
 ### Added

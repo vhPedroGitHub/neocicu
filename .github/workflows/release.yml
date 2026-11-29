@@ -63,6 +63,15 @@ jobs:
             "$tag" "$name" "${{ matrix.target }}" "${{ matrix.os }}" \
             "target/${{ matrix.target }}/release" dist
           ls -la dist
+      # Linux unsigned amd64 .deb (T-801); no signing, no maintainer scripts.
+      - name: Package .deb (Linux amd64, unsigned)
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/package-deb.sh "$GITHUB_REF_NAME" \
+            "target/${{ matrix.target }}/release" dist
+          ls -la dist/*.deb
       # SHA-256 checksums for every artifact produced on this platform, then
       # verify the manifest we just wrote. See scripts/checksums.sh.
       - name: Checksums
@@ -75,6 +84,9 @@ jobs:
           if [ "$name" = "windows-x86_64" ]; then
             artifacts+=("dist/neocicu-${tag}-${name}.zip")
           fi
+          if [ "$name" = "linux-x86_64" ]; then
+            artifacts+=("dist/neocicu_${tag#v}_amd64.deb")
+          fi
           bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
           bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
           test -s "dist/SHA256SUMS-${name}.txt"
@@ -84,6 +96,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
             dist/SHA256SUMS-*.txt
           if-no-files-found: error
 
@@ -141,6 +154,17 @@ jobs:
               bash scripts/verify-zip.sh "$dir/$zip"
               expected+=("$zip")
             fi
+            deb="neocicu_${GITHUB_REF_NAME#v}_amd64.deb"
+            if [ "$platform" = "linux-x86_64" ]; then
+              test -s "$dir/$deb"
+              # .deb package integrity (dpkg-deb on disposable ubuntu runner).
+              dpkg-deb --info "$dir/$deb" >/dev/null
+              rm -rf "$RUNNER_TEMP/deb-smoke"; mkdir -p "$RUNNER_TEMP/deb-smoke"
+              dpkg-deb -x "$dir/$deb" "$RUNNER_TEMP/deb-smoke"
+              test -x "$RUNNER_TEMP/deb-smoke/usr/bin/neocicu-cli"
+              rm -rf "$RUNNER_TEMP/deb-smoke"
+              expected+=("$deb")
+            fi
             # Require the downloaded per-platform manifest to list EXACTLY the
             # expected file set (no missing/extra) BEFORE regenerating checksums.
             bash scripts/assert-checksum-file-set.sh "$dir" "$checksum" "${expected[@]}"
@@ -152,6 +176,10 @@ jobs:
             if [ "$platform" = "windows-x86_64" ]; then
               cp "$dir/$zip" release-assets/
               payloads+=("release-assets/$zip")
+            fi
+            if [ "$platform" = "linux-x86_64" ]; then
+              cp "$dir/$deb" release-assets/
+              payloads+=("release-assets/$deb")
             fi
           done
 
