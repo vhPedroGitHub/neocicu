@@ -75,6 +75,19 @@ and `ComponentLibrary::search_sources` use the same deterministic id ordering
 and token/category rules as ordinary bundle search. Waveform kind, quantity,
 role, distribution, and file provenance are part of the searchable metadata.
 
+Polarity defines which terminal receives each logical pin: `pn` maps the
+positive terminal to pin `p` and negative to pin `n`; `np` maps positive to
+`n` and negative to `p`. Thus voltage is always
+`V(positive) - V(negative)`, and positive current flows from positive to
+negative (p→n for `pn`, n→p for `np`). Changing `pn` to `np` swaps the physical
+pin-to-positive/negative mapping; it does not change the waveform descriptor
+or reinterpret its signed levels.
+
+The optional `Bundle::source` field is wire-compatible: old serialized bundles
+without it deserialize as `None`, and `None` is omitted when serializing. This
+is a pre-1.0 Rust API, however; external exhaustive `Bundle` struct literals
+and destructuring patterns must be updated to account for the new field.
+
 Supported waveform descriptors are:
 
 - `dc`: one constant `level`, in volts or amperes.

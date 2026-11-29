@@ -1,7 +1,7 @@
 use neocicu_model::library::{Bundle, Category, ComponentLibrary, LibraryError, SearchQuery};
 use neocicu_model::source::{
     DcWaveform, FileDrivenWaveform, FileSourceRef, NoiseKind, NoiseWaveform, PwlPoint, PwlWaveform,
-    SourceQuantity, SourceRole, SourceSpec, Waveform,
+    SourcePolarity, SourceQuantity, SourceRole, SourceSpec, Waveform,
 };
 use neocicu_model::ValidationError;
 
@@ -206,4 +206,70 @@ fn unknown_waveform_from_a_newer_catalog_is_rejected_by_validation() {
         library.validate(),
         Err(ValidationError::InvalidField { field, .. }) if field == "source.waveform"
     ));
+}
+
+#[test]
+fn literal_source_json_defaults_missing_polarity_to_pn() {
+    let json = r#"{
+        "bundles": {
+            "voltage": {
+                "id": "voltage",
+                "name": "Voltage source",
+                "category": "power",
+                "version": "v1",
+                "source": {
+                    "quantity": "voltage",
+                    "role": "independent",
+                    "waveform": { "kind": "dc", "level": 5.0 }
+                }
+            }
+        }
+    }"#;
+
+    let library: ComponentLibrary = serde_json::from_str(json).unwrap();
+    let source = library.get("voltage").unwrap().source.as_ref().unwrap();
+    assert_eq!(source.polarity, SourcePolarity::Pn);
+}
+
+#[test]
+fn literal_source_json_preserves_explicit_np_polarity() {
+    let json = r#"{
+        "bundles": {
+            "reversed": {
+                "id": "reversed",
+                "name": "Reversed source",
+                "category": "power",
+                "version": "v1",
+                "source": {
+                    "quantity": "current",
+                    "role": "independent",
+                    "polarity": "np",
+                    "waveform": { "kind": "dc", "level": -2.0 }
+                }
+            }
+        }
+    }"#;
+
+    let library: ComponentLibrary = serde_json::from_str(json).unwrap();
+    let source = library.get("reversed").unwrap().source.as_ref().unwrap();
+    assert_eq!(source.polarity, SourcePolarity::Np);
+}
+
+#[test]
+fn old_bundle_json_without_source_remains_compatible_and_omits_source_on_write() {
+    let json = r#"{
+        "bundles": {
+            "legacy": {
+                "id": "legacy",
+                "name": "Legacy bundle",
+                "category": "passive",
+                "version": "v1"
+            }
+        }
+    }"#;
+
+    let library: ComponentLibrary = serde_json::from_str(json).unwrap();
+    assert!(library.get("legacy").unwrap().source.is_none());
+    let encoded = serde_json::to_value(&library).unwrap();
+    assert!(encoded["bundles"]["legacy"].get("source").is_none());
 }
