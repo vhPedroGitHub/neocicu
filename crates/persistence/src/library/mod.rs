@@ -260,7 +260,7 @@ impl Catalog {
     ///
     /// # Errors
     /// [`Error::InvalidBundle`] for a structurally invalid bundle, or the
-    /// underlying [`Error`] from the first missing/ambiguous asset.
+    /// underlying [`enum@Error`] from the first missing/ambiguous asset.
     pub fn resolve_bundle<'a>(&'a self, bundle: &'a Bundle) -> Result<ResolvedBundle<'a>, Error> {
         bundle.validate()?;
         let version = Some(bundle.version.as_str());
