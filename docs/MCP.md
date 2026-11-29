@@ -4,6 +4,11 @@
 any AI agent can **natively create, edit, simulate, and build complex**
 Neocicu projects. Transports: **stdio** + **HTTP**. Schema **versioned + tested**.
 
+> Status: this page describes the target MCP surface. Tool availability is
+> task-scoped, and the current binary is still a scaffold. See
+> [History tools status](#history-tools-status-t-114) for what T-114 actually
+> provides.
+
 ## Connect
 
 ```jsonc
@@ -56,6 +61,14 @@ neocicu-mcp --http 127.0.0.1:8765
 
 **Meta**
 `version`, `schema`, `help`, `list_tools`, `undo_last`, `transaction`.
+
+### History tools status (T-114)
+
+The transport-independent handlers for `edit`, `batch_edit`, `undo`, `redo` and
+`history_state` live in `neocicu-mcp-server::history_tools`. They accept
+`tools/call`-shaped arguments and return the resulting model plus undo/redo
+depths and the configured limit. The `neocicu-mcp` binary is still a scaffold:
+stdio/HTTP registration is owned by T-401 and is not available yet.
 
 ## Honesty for agents
 

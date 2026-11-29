@@ -8,10 +8,14 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+neocicu-model = { path = "../model" }
 neocicu-observability = { path = "../observability" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
 tracing = "=0.1.41"
 
-# MCP SDK added in task T-401 (`rmcp`). Scaffold builds with no external deps.
+# MCP transport SDK is added in task T-401 (`rmcp`). The history tool handlers
+# below are transport-independent and can be registered by that server.
 
 [[bin]]
 name = "neocicu-mcp"
