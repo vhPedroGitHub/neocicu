@@ -1,0 +1,71 @@
+{
+  "fixture": "norton",
+  "schema_version": 1,
+  "task": "T-009",
+  "description": "DC operating point of a Norton source feeding a loaded resistive ladder (SPICE .op). Analytic reference; no simulator output was used to produce it. Contrast with ngspice is optional.",
+  "netlist": "norton.cir",
+  "analysis": "op",
+  "units": {
+    "voltage": "V",
+    "current": "A",
+    "resistance": "Ohm",
+    "power": "W",
+    "time": "s"
+  },
+  "spice_unit_suffixes": {
+    "k": 1000.0,
+    "meg": 1000000.0,
+    "m": 0.001,
+    "u": 0.000001,
+    "n": 1e-9
+  },
+  "parameters": {
+    "I1": { "value": 0.003, "unit": "A" },
+    "R1": { "value": 2000.0, "unit": "Ohm" },
+    "R2": { "value": 4000.0, "unit": "Ohm" },
+    "R3": { "value": 6000.0, "unit": "Ohm" }
+  },
+  "analytical": {
+    "formula_V_b": "V(a) * R3 / (R1 + R3)",
+    "formula_V_a": "I1 / (1 / R2 + 1 / (R1 + R3))",
+    "formula_I_R1": "(V(a) - V(b)) / R1",
+    "formula_I_R2": "V(a) / R2",
+    "formula_I_R3": "V(b) / R3",
+    "V(a)": { "value": 8.0, "unit": "V" },
+    "V(b)": { "value": 6.0, "unit": "V" },
+    "I(R1)": { "value": 0.001, "unit": "A", "note": "conventional current from node a to node b" },
+    "I(R2)": { "value": 0.002, "unit": "A", "note": "conventional current from node a to ground" },
+    "I(R3)": { "value": 0.001, "unit": "A", "note": "conventional current from node b to ground" },
+    "I_source": { "value": 0.003, "unit": "A", "note": "current source branch current from its positive terminal (ground) to its negative terminal (node a); current delivered into node a" },
+    "P_total": { "value": 0.024, "unit": "W", "note": "total dissipated power = I1^2 * R2 * (R1 + R3) / (R1 + R2 + R3); equals V(a) * I_source" }
+  },
+  "sign_conventions": {
+    "node_voltage": "voltage at named node with respect to ground node 0",
+    "resistor_current": "conventional current from first-listed terminal to second-listed terminal",
+    "current_source_branch_current": "conventional current from the source positive terminal to its negative terminal (netlist first node to second node). I1 0 a 3m injects current into node a, so its branch current is +3 mA."
+  },
+  "tolerances": {
+    "rationale": "Reference values are exact closed-form nodal-analysis results of an ideal linear circuit in IEEE-754 double precision; only numerical solver error remains. The 3-unknown linear DC system should be accurate to ~1e-12 absolute; these starting tolerances leave margin for convergence settings. Power is checked separately in watts (power_abs/power_rel), never with the voltage tolerance. NOT verified here: no simulator was executed in the environment producing this file.",
+    "analytic_vs_numeric": {
+      "voltage_abs": 1e-9,
+      "voltage_rel": 1e-9,
+      "current_abs": 1e-12,
+      "current_rel": 1e-9,
+      "power_abs": 1e-9,
+      "power_rel": 1e-9,
+      "comment": "compare numeric solver output against the analytic values above; power (W) uses its own tolerance, not the voltage (V) tolerance"
+    },
+    "golden_same_version": {
+      "voltage_abs": 1e-9,
+      "current_abs": 1e-12,
+      "comment": "re-running the same solver version on the same netlist with identical settings should match a stored golden to formatting precision; same numeric tolerances as analytic_vs_numeric, but this category detects regressions, not correctness"
+    },
+    "vs_ngspice": {
+      "voltage_abs": 1e-6,
+      "voltage_rel": 1e-9,
+      "current_abs": 1e-9,
+      "current_rel": 1e-6,
+      "comment": "suggested when contrasting analytic reference against ngspice; NOT applied in this environment (no simulator run to produce this file)."
+    }
+  }
+}

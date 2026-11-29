@@ -1,0 +1,35 @@
+* T-009 fixture: Norton source feeding a loaded resistive ladder (DC operating point, SPICE .op)
+*
+* Topology (ideal elements, no parasitics):
+*
+*   I1 (DC 3 mA) from GND (node 0) ---> node a --- R1 (2 kOhm) ---> node b
+*                                     |                             |
+*                                    R2 (4 kOhm)                  R3 (6 kOhm)
+*                                     |                             |
+*                                    GND (node 0) <-----------------+
+*
+* SPICE current sources conduct from the first listed node to the second:
+* `I1 0 a 3m` injects 3 mA into node a.
+*
+* Independent analytic solution (nodal analysis, ideal elements):
+*   Node b: V(b) = V(a) * R3 / (R1 + R3) = 0.75 * V(a)
+*   Node a: V(a)/R2 + (V(a) - V(b))/R1 = 3 mA
+*         => V(a) = 8 V, V(b) = 6 V
+*   I(R1) = (V(a) - V(b)) / R1 = 1 mA (a -> b)
+*   I(R2) = V(a) / R2 = 2 mA (a -> 0)
+*   I(R3) = V(b) / R3 = 1 mA (b -> 0)
+*   I(I1) = 3 mA (0 -> a); the source delivers 8 V * 3 mA = 24 mW
+*
+* Units: voltage V, current A, resistance Ohm. SPICE suffixes: k = 1e3, m = 1e-3.
+* Reference results + justified tolerances: tests/fixtures/norton/expected.json
+*
+* Reproducibility: no randomness, no initial conditions, pure ASCII, LF endings.
+* Contrast with ngspice (if installed): `ngspice -b tests/fixtures/norton/norton.cir`
+* NOTE: reference values are analytic; the fixture is consumed by the Rust DC
+* solver test and is not regenerated from solver output.
+I1 0 a DC 3m
+R1 a b 2k
+R2 a 0 4k
+R3 b 0 6k
+.op
+.end

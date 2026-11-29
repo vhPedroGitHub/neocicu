@@ -24,8 +24,9 @@ foundation described below.
   with variants, BOM groups and an atomic replacement path.
 - **Libraries and history**: syntax-only KiCad/SPICE import, versioned catalog
   resolution, component bundles and headless/GUI/MCP undo-redo handlers.
-- **Verification**: analytic fixtures, seeded DC property tests, an optional
-  real-ngspice contrast and local, sanitized observability in all entrypoints.
+- **Verification**: analytic DC fixtures (divider and Norton), seeded DC property
+  tests, read-only Ubuntu CI with a pinned ngspice corpus check, a report-only
+  code-coverage artifact (no gate) and sanitized local observability.
 
 ## Roadmap
 
