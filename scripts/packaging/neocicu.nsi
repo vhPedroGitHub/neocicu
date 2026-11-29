@@ -127,8 +127,6 @@ uninstall_failed:
   Abort
 
 uninstall_complete:
-  ; NSIS self-copies the uninstaller to %TEMP% before running this section,
-  ; so its native Delete instruction can safely remove the on-disk image.
-  Delete "$INSTDIR\uninstall.exe"
-  RMDir "$INSTDIR"
+  ; The embedded helper removes only validated known files and marks the now
+  ; empty install directory for deletion through its still-held root handle.
 SectionEnd

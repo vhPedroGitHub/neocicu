@@ -257,6 +257,12 @@ function Invoke-Uninstall {
             Assert-ContainedFile $handle $name $canonicalRoot
             $handles[$name] = $handle
         }
+        $uninstallerName = "uninstall.exe"
+        $uninstallerPath = Join-Path $installDir $uninstallerName
+        $uninstaller = [NeocicuOwnedPath]::OpenFileForDelete($uninstallerPath)
+        Assert-ValidHandle $uninstaller "Installed uninstaller"
+        Assert-ContainedFile $uninstaller $uninstallerName $canonicalRoot
+        $handles[$uninstallerName] = $uninstaller
 
         # Preflight every target before the first delete. The file and parent
         # handles deny write/delete sharing, so verified names cannot be swapped.
@@ -304,14 +310,22 @@ function Invoke-Uninstall {
             # is empty; a concurrent or unrelated entry makes this fail closed.
             try { [NeocicuOwnedPath]::DeleteByHandle($menu) } catch {}
         }
-        # NSIS runs the uninstaller from its temporary self-copy by default.
-        # Let its documented Delete instruction remove uninstall.exe only
-        # after this helper exits and releases the root handle.
-        foreach ($name in @(".neocicu-shortcut.sha256",
+        # Remove every validated child, including the on-disk NSIS uninstaller,
+        # through its held handle. Close each child before marking the directory
+        # itself for deletion, while retaining the exclusive root handle.
+        foreach ($name in @("uninstall.exe", ".neocicu-shortcut.sha256",
                 "neocicu.exe", "neocicu-cli.exe", "neocicu-mcp.exe",
                 "LICENSE", "README.md", $rootMarkerName)) {
-            if ($handles.ContainsKey($name)) { [NeocicuOwnedPath]::DeleteByHandle($handles[$name]) }
+            if ($handles.ContainsKey($name)) {
+                $handle = $handles[$name]
+                [NeocicuOwnedPath]::DeleteByHandle($handle)
+                $handle.Dispose()
+                [void]$handles.Remove($name)
+            }
         }
+        # Non-recursive, handle-based final cleanup: this fails closed if any
+        # unknown entry remains, and no name-based operation follows it.
+        [NeocicuOwnedPath]::DeleteByHandle($root)
     }
     finally {
         if ($null -ne $shortcut) { $shortcut.Dispose() }

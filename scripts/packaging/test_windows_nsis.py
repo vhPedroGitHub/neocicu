@@ -122,8 +122,11 @@ class WindowsNsisTests(unittest.TestCase):
         self.assertIn("DeleteByHandle($menu)", helper)
         self.assertIn("Assert-ContainedFile $handle $name $canonicalRoot", helper)
         self.assertIn("FILE_SHARE_READ,", helper)
-        self.assertIn('Delete "$INSTDIR\\uninstall.exe"', template)
-        self.assertNotIn('"uninstall.exe")', helper)
+        uninstall_section = template.split('Section "Uninstall"', 1)[1]
+        self.assertNotIn('Delete "$INSTDIR\\', uninstall_section)
+        self.assertNotIn('RMDir "$INSTDIR"', uninstall_section)
+        self.assertIn('"uninstall.exe"', helper)
+        self.assertIn("DeleteByHandle($root)", helper)
 
     def test_compiles_with_isolated_staging_and_explicit_payload(self):
         output = self.root / "out.exe"

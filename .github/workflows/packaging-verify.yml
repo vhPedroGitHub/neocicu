@@ -287,7 +287,7 @@ jobs:
           Remove-Item -LiteralPath $hardlinkTarget
           Set-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Value 'preserve-me' -NoNewline
           $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
-          if ($uninstall.ExitCode -ne 0) { throw "Silent NSIS uninstall failed: $($uninstall.ExitCode)" }
+          if ($uninstall.ExitCode -eq 0) { throw "Uninstaller unexpectedly removed or accepted a directory containing an unknown file" }
           foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', '.neocicu-install-root', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
             if (Test-Path -LiteralPath (Join-Path $installDir $name)) { throw "Uninstall left installed file: $name" }
           }

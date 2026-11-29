@@ -41,8 +41,11 @@ and Start Menu directory without sharing write/delete access, and all known
 payload files without following reparse points; it verifies canonical
 resolved paths remain under the recorded install directory, and holds the
 validated file handles through deletion. Unknown files and unsafe/replaced
-known paths are preserved. A failure after writes may leave a partial fresh
-install for manual inspection; there is no rollback,
+known paths are preserved. Unknown remaining entries cause final non-recursive
+directory deletion to fail explicitly (after known files have been removed);
+the caller must inspect and remove preserved data before deleting the empty
+install directory. A failure after writes may leave a partial fresh install
+for manual inspection; there is no rollback,
 upgrade, relocation, registry integration, signing, or automatic cleanup of
 user data. A changed/corrupt shortcut or unavailable PowerShell helper is
 preserved rather than guessed at; if the embedded helper cannot run, uninstall
@@ -52,10 +55,10 @@ deleted. An empty Start Menu folder may remain. No elevation prompt or system
 registry entry is used. Remove the VM/runner rather than relying on that
 environment for real work. The NSIS installer is unsigned.
 
-The uninstaller executable itself is not unlinked by PowerShell while running.
-NSIS uses its normal temporary self-copy for uninstall and the native `Delete`
-instruction removes the installed `uninstall.exe` after the helper exits. A
-native Windows CI smoke is required to verify that behavior. The held directory
-handles deny write/delete sharing to prevent parent-directory replacement
-during helper operations; this contention behavior should also be exercised on
-Windows when changing the helper.
+The embedded helper also validates and deletes the installed `uninstall.exe`
+through its locked file handle, then marks the empty install directory for
+non-recursive deletion through the still-held root handle. It does not use a
+post-helper path-based `Delete` or `RMDir`; leftover unknown entries make the
+handle-based directory removal fail closed. Native Windows CI must verify this
+self-delete sequence. The held directory handles deny write/delete sharing to
+prevent parent-directory replacement through final cleanup.
