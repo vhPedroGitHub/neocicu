@@ -7,6 +7,20 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-29
+
+### Added
+- Stable serde JSON shape for edit `Command`/`CoalesceKey` and `History::limit()` (T-114).
+- egui File/Edit/View/Help menu with enabled/disabled Undo/Redo, accessible
+  reasons and Cmd/Ctrl shortcuts suppressed while the Organizer modal is open (T-114).
+- Transport-independent MCP history handlers: `edit`, `batch_edit`, `undo`,
+  `redo` and `history_state`, with typed errors and per-tool validation
+  descriptions (T-114).
+
+### Notes
+- The app still has no real document editor, so undo/redo is exercised in
+  headless tests; registering MCP tools over stdio/HTTP belongs to T-401.
+
 ## [0.1.3] - 2026-11-29
 
 ### Added
