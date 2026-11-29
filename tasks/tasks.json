@@ -233,7 +233,7 @@
       "track": "foundations",
       "agent": "ci",
       "priority": "P2",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-001"
       ],
@@ -1620,7 +1620,7 @@
       "track": "release",
       "agent": "security",
       "priority": "P1",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-002"
       ],
