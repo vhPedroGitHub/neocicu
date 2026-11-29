@@ -110,6 +110,33 @@ The persistence catalog in this release has no waveform-file `AssetKind`, so
 resolving that reference is not implemented. `Catalog::resolve_bundle` does not
 attempt to resolve `Bundle::source`.
 
+`neocicu_model::source_evaluator::evaluate` prepares deterministic values for
+valid DC, sine, pulse and PWL descriptors at a finite non-negative time in
+seconds. It preserves signed values and does not apply polarity to terminal
+voltages/currents. Sine uses `offset + amplitude*sin(2π f t + phase)`. PWL
+holds the endpoint values outside the knot range, interpolates linearly, and
+uses the last value at duplicate-time steps. Pulses use linear ramps, an
+instantaneous edge for zero ramp duration, delay before the first edge, and
+periodic phases; pulse width includes the rise and the falling ramp begins at
+`delay + width`. Width must be at least the rise duration, and width plus fall
+must fit within the period; these relationships are validated using
+overflow-safe comparisons. Exact ramp boundaries are inclusive at the start
+and exclusive at the end, while zero-duration ramps are instantaneous edges.
+
+This API only evaluates the ideal source value; it does not drive analog
+transient analysis. AC phasors and noise are not evaluated. File data can be
+prepared explicitly with `PreparedWaveform::from_csv(&FileSourceRef,
+SourceQuantity, bytes)`: only caller-provided bytes are read, CSV must be UTF-8
+with the exact header `time_s,value_v` for voltage or `time_s,value_a` for
+current, followed by exactly two comma-separated finite numeric columns. Times
+must be non-decreasing; duplicate knots are permitted and the last sample at a
+knot wins. Sampling linearly interpolates between knots and holds endpoint
+values outside the sample range. Input is limited to 1 MiB and 65,536 rows.
+No quoting, comments, implicit path access, or network resolution is supported.
+Because this crate has no SHA-256 verifier, a file reference carrying a digest
+is rejected explicitly rather than used without verification. Catalog lookup
+and the analog transient consumer remain external/pending (T-303).
+
 Validation is structural: values must be finite, pulse timing and noise
 amplitude and AC/sine amplitudes and frequencies must not be negative, pulse
 width and period must be positive, PWL times must be non-decreasing, and

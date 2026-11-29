@@ -213,7 +213,22 @@ impl PulseWaveform {
         validate_non_negative(self.rise_s, format!("{prefix}.rise_s"))?;
         validate_non_negative(self.fall_s, format!("{prefix}.fall_s"))?;
         validate_positive(self.width_s, format!("{prefix}.width_s"))?;
-        validate_positive(self.period_s, format!("{prefix}.period_s"))
+        validate_positive(self.period_s, format!("{prefix}.period_s"))?;
+        if self.width_s < self.rise_s {
+            return Err(ValidationError::InvalidField {
+                field: format!("{prefix}.width_s"),
+                reason: "pulse width must include the rising ramp".into(),
+            });
+        }
+        // Subtract only after establishing width <= period: unlike width +
+        // fall, this comparison cannot overflow for finite non-negative values.
+        if self.width_s > self.period_s || self.fall_s > self.period_s - self.width_s {
+            return Err(ValidationError::InvalidField {
+                field: format!("{prefix}.fall_s"),
+                reason: "pulse fall must end no later than the period".into(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -659,6 +674,14 @@ mod tests {
         assert!(matches!(
             pulse.validate("wave"),
             Err(ValidationError::NonFiniteNumber { field }) if field == "wave.period_s"
+        ));
+
+        pulse.period_s = f64::MAX;
+        pulse.width_s = f64::MAX;
+        pulse.fall_s = f64::MAX;
+        assert!(matches!(
+            pulse.validate("wave"),
+            Err(ValidationError::InvalidField { field, .. }) if field == "wave.fall_s"
         ));
     }
 
