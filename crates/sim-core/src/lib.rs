@@ -1,8 +1,9 @@
 //! Simulation engine.
 //!
-//! Linear DC operating points are available via [`dc`]. Nonlinear, transient,
-//! AC and mixed-signal analyses are not implemented yet.
+//! Linear DC operating points are available via [`dc`] and single-frequency
+//! linear phasor solving via [`ac`].
 
+pub mod ac;
 pub mod dc;
 
 /// Entry point for running simulations.

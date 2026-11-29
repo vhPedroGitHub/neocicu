@@ -1,9 +1,10 @@
 # Simulation
 
-Neocicu's `sim-core` currently provides a **deterministic linear DC operating
-point** solver. Real-time mixed-signal simulation is a project goal.
+Neocicu's `sim-core` provides deterministic linear DC operating points and
+single-frequency linear AC phasor solutions. Real-time mixed-signal simulation
+is a project goal.
 
-## Linear DC operating point (T-301, first slice)
+## Linear DC operating point (T-301)
 
 Call `neocicu_sim_core::dc::solve(&flat, &terminals)` with a T-112
 `FlatNetlist` and a `BTreeMap<ComponentRef, Terminals>` assigning the two
@@ -38,8 +39,9 @@ sources, and `e` is the vector of imposed voltages. Ground is not an
 unknown. The solver orders the remaining node voltages by `NetId` and
 appends voltage-source currents by `ComponentRef`.
 
-It solves a dense `f64` matrix with row equilibration and partial pivoting,
-taking the first row on ties. A zero or tiny pivot (at most
+The default solver factors a sparse `f64` matrix into lower and upper
+triangular factors with scaled partial row pivoting. It takes the first
+remaining row on ties. A zero or tiny pivot (at most
 `N * f64::EPSILON` after scaling, where
 `N` is the number of unknowns) is reported as singular or numerically
 near-singular. No leakage is added to floating circuits and no attempt is
@@ -51,13 +53,46 @@ The [T-009 divider fixture](../tests/fixtures/divider/) is checked against
 its analytic values, including KCL, KVL, and the source current sign. This
 is not a SPICE import or an ngspice comparison.
 
+## Single-frequency linear AC (T-301)
+
+Call `neocicu_sim_core::ac::solve(&flat, &terminals, frequency_hz, &values)`
+for one solve, or construct `ac::Prepared::new(&flat, &terminals)` and call
+`prepared.solve(frequency_hz, &values)` for repeated solves. Ground and explicit
+terminal assignments follow the DC contract above. Supply one `ac::Value`
+per scoped component ID with evaluated resistance (Ω), capacitance (F),
+inductance (H), voltage phasor (V), or current phasor (A). The passive values
+must be strictly positive and finite. Source phasors are rectangular complex
+numbers. Use a consistent amplitude convention for all sources.
+
+With the `exp(jωt)` convention and `ω = 2πf`, resistors and capacitors
+stamp admittances `1/R` and `jωC`. Inductors introduce a branch current
+unknown and impose `V(positive) − V(negative) − jωL I = 0`. Voltage
+sources impose their complex voltage and current sources inject current at
+the negative terminal and withdraw it at the positive terminal. At 0 Hz,
+capacitors carry zero current and inductors impose zero voltage drop.
+For a physical DC limit, supply real source values. Floating nodes,
+redundant ideal constraints, or ideal lossless resonance can make the
+system singular. The result gives node voltages, oriented branch currents,
+and maximum magnitude residuals for KCL and voltage constraints.
+
+The prepared topology owns the sorted net and constrained-branch indices,
+unfactored sparse coordinates and column membership, constant incidence
+stamps, and offsets for value-dependent stamps. Parameter and frequency
+changes reuse this data, including when a numeric coefficient becomes zero.
+Reprepare after a change to connectivity, component identity or kind, or
+terminal roles. Each solve starts from a fresh copy of the unfactored
+matrix and recomputes row scales, scaled partial pivots using complex
+magnitudes, and any numeric fill. The prepared topology contains no
+symbolic LU fill plan, cached row permutations, or reusable numeric factors.
+The same matrix bounds and relative pivot cutoff as in DC apply.
+
 ## Planned analyses
 
 - **Nonlinear OP** — gmin/source stepping, damping, continuation.
 - **DC** — sweep, sensitivity, pole-zero.
 - **Transient** — adaptive timestep, LTE control, trapezoidal/Gear, event
   breakpoints, discontinuity handling, stiff solvers, real-time pacing.
-- **AC** — small-signal sweep, Bode, stability margins.
+- **AC** — small-signal linearization, frequency sweep, Bode, stability margins.
 - **Noise** — thermal + flicker + shot, noise figure, input-referred.
 - **Monte-Carlo / tolerance / worst-case corners / mismatch / yield.**
 - **Mixed-signal** — 4-state event-driven digital + analog; timing checks.
@@ -96,26 +131,36 @@ green test means a check that could have failed passed; nothing is faked.
 
 ## Performance
 
-The dense DC matrix uses `O(N²)` memory and Gaussian elimination takes
+The dense reference DC matrix uses `O(N²)` memory and Gaussian elimination takes
 `O(N³)` worst-case time for `N` unknowns. The implementation skips row
 updates when the elimination factor is zero; timings for a resistor
 ladder are not representative of heavily coupled matrices.
 
-Run the deterministic workload in release mode:
+Compare sparse LU against the dense reference in release mode:
 
 ```sh
-cargo test --release -p neocicu-sim-core --test linear_dc ladder_baseline -- --ignored --nocapture
+cargo test --release -p neocicu-sim-core --test sparse_dc benchmark_dense_before_sparse_after -- --ignored --nocapture
 ```
 
-It builds each ladder once, checks the analytic midpoint (0.5 V) on the
-warm-up solve, then reports median time for `dc::solve`, including input
-adaptation, assembly, solve, and residuals, excluding flattening.
+The workload uses resistor ladders and grids at three sizes. It checks
+agreement between both solutions before timing and reports median times
+including adaptation, matrix assembly, solving, and residuals. Netlist
+flattening is performed once outside the timed solves. Ladders exercise
+limited fill, while grids exercise additional nonzeros created during
+factorization. The sparse implementation bounds dimensions and allocated
+coordinates and reports `DcError::MatrixTooLarge` on reaching those limits.
 
-Example run on Linux x86-64 (AMD Ryzen 5 5500U, Rust 1.97.0; one voltage
-source in every case): 0.160 ms at 64 non-ground nodes (31 solves),
-1.121 ms at 256 (21 solves), and 12.405 ms at 1,024 (11 solves).
-These are local measurements, not a real-time guarantee.
+Compare one-shot AC setup and solve with a prepared solve in release mode:
 
-Sparse storage, sparse LU and symbolic reuse, and complex AC remain
-pending in T-301. GPU compute (T-316) and real-time budget reporting are
-also planned. See [architecture](ARCHITECTURE.md).
+```sh
+cargo test --release -p neocicu-sim-core --test linear_ac benchmark_prepare_once -- --ignored --nocapture
+```
+
+This benchmark uses 1,024 independently driven shunt RC cells and checks
+their complex voltages at two frequencies. The median covers numeric
+assembly, factorization, substitution and residuals in both cases, plus
+topology preparation in the one-shot case. The workload has diagonal
+structure and does not measure fill-heavy complex systems.
+
+GPU compute (T-316) and real-time budget reporting are planned. See
+[architecture](ARCHITECTURE.md).
