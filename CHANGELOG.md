@@ -7,6 +7,15 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-29
+
+### Added
+- `project.ncic-workspace` (`neocicu-workspace/1`) manifests with assembly
+  variants, BOM groups and atomic, directory-synced saves (T-116).
+- Reused multi-sheet instance paths identify assembly occurrences. Invalid or
+  duplicate metadata is rejected without overwriting a valid workspace.
+- Standalone `.ncic` v1 projects can be imported as workspaces.
+
 ## [0.1.2] - 2026-11-28
 
 ### Added
