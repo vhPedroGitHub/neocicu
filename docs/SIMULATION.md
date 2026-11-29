@@ -87,8 +87,8 @@ and emitter terminals; the PNP implementation transforms `Veb`/`Vcb` and
 inverts the NPN transport currents per T-302 Rev2.
 
 MOSFET inputs require explicit signed `Vto`, positive `Kp`, `W`, and `L`, and
-nonnegative `Lambda` (in SI units); PMOS uses the SPICE signed-threshold
-convention (`Vto < 0` for enhancement models). Evaluation normalizes polarities
+nonnegative `Lambda` (in SI units); this slice requires `Vto > 0` for NMOS and
+`Vto < 0` for PMOS, matching the SPICE signed-threshold convention. Evaluation normalizes polarities
 and reverses drain/source roles when normalized `Vds < 0`. The four-terminal
 binding requires D/G/S/B, but this slice models only the channel: gate current
 is zero, body current and body effect are absent, and B does not alter channel
@@ -101,8 +101,8 @@ triode (`0 < v < u`) and
 `Id = beta_m*u^2/2*(1+Lambda*v)` in saturation (`v >= u > 0`); it is zero in
 cutoff (`u <= 0`). Reversing normalized D/S reverses the drain-current sign.
 
-NJF/PJF models require explicit finite signed `Vto` (negative for NJF,
-positive for PJF), positive canonical SPICE `Beta` in A/V², nonnegative
+NJF/PJF models require explicit finite signed `Vto` (strictly negative for NJF,
+strictly positive for PJF), positive canonical SPICE `Beta` in A/V², nonnegative
 `Lambda` in 1/V, positive gate-junction `Is` in A, and positive emission
 coefficient `N`. The API excludes Parker–Skellern `B` and supports its classic
 `B=1` behavior only.

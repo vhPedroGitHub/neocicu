@@ -1061,7 +1061,12 @@ fn solve_internal(
                 }
             }
             Device::MosfetN { model, .. } | Device::MosfetP { model, .. } => {
-                if !model.threshold_voltage.is_finite() {
+                let threshold_sign_matches_polarity = match device {
+                    Device::MosfetN { .. } => model.threshold_voltage > 0.0,
+                    Device::MosfetP { .. } => model.threshold_voltage < 0.0,
+                    _ => false,
+                };
+                if !model.threshold_voltage.is_finite() || !threshold_sign_matches_polarity {
                     return Err(model_error(id, "threshold_voltage"));
                 }
                 if !model.kp_amps_per_volt_squared.is_finite()
@@ -1080,7 +1085,12 @@ fn solve_internal(
                 }
             }
             Device::JfetN { model, .. } | Device::JfetP { model, .. } => {
-                if !model.threshold_voltage.is_finite() {
+                let threshold_sign_matches_polarity = match device {
+                    Device::JfetN { .. } => model.threshold_voltage < 0.0,
+                    Device::JfetP { .. } => model.threshold_voltage > 0.0,
+                    _ => false,
+                };
+                if !model.threshold_voltage.is_finite() || !threshold_sign_matches_polarity {
                     return Err(model_error(id, "threshold_voltage"));
                 }
                 if !model.beta_amps_per_volt_squared.is_finite()
@@ -3840,6 +3850,71 @@ mod tests {
                 field: "series_resistance_ohms_unsupported_nonzero"
             })
         );
+    }
+
+    #[test]
+    fn mosfet_and_jfet_threshold_signs_must_match_declared_polarity() {
+        let cases = [
+            Device::MosfetN {
+                id: id("MN"),
+                drain: net("dn"),
+                gate: net("gn"),
+                source: net("sn"),
+                body: NetId::Ground,
+                model: MosfetLevel1Model {
+                    threshold_voltage: -1.0,
+                    ..mosfet_model(false, 0.0)
+                },
+            },
+            Device::MosfetP {
+                id: id("MP"),
+                drain: net("dp"),
+                gate: net("gp"),
+                source: net("sp"),
+                body: NetId::Ground,
+                model: MosfetLevel1Model {
+                    threshold_voltage: 1.0,
+                    ..mosfet_model(true, 0.0)
+                },
+            },
+            Device::JfetN {
+                id: id("JN"),
+                drain: net("djn"),
+                gate: net("gjn"),
+                source: net("sjn"),
+                model: JfetLevel1Model {
+                    threshold_voltage: 2.0,
+                    ..jfet_model(false, 0.0)
+                },
+            },
+            Device::JfetP {
+                id: id("JP"),
+                drain: net("djp"),
+                gate: net("gjp"),
+                source: net("sjp"),
+                model: JfetLevel1Model {
+                    threshold_voltage: -2.0,
+                    ..jfet_model(true, 0.0)
+                },
+            },
+        ];
+        for device in cases {
+            let component = match &device {
+                Device::MosfetN { id, .. }
+                | Device::MosfetP { id, .. }
+                | Device::JfetN { id, .. }
+                | Device::JfetP { id, .. } => id.clone(),
+                _ => unreachable!(),
+            };
+            let result = solve(&[device], Options::default());
+            assert_eq!(
+                result,
+                Err(NonlinearError::InvalidModel {
+                    component,
+                    field: "threshold_voltage"
+                })
+            );
+        }
     }
 
     #[test]
