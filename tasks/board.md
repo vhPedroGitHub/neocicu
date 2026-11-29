@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 17
-- ⬜ todo: 60
+- ✅ done: 18
+- ⬜ todo: 59
 
 ## By phase
 
@@ -20,7 +20,7 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-007** Public repo + README + CONTRIBUTING + CoC + SECURITY — _docs_ `P0` (deps: T-001)
 - ✅ done **T-008** rustfmt + clippy config + MSRV — _ci_ `P1` (deps: T-001)
 - ⬜ todo **T-009** Testing infrastructure — _qa_ `P1` (deps: T-001)
-- ⬜ todo **T-010** Observability + versioning + semver — _ci_ `P2` (deps: T-001)
+- ✅ done **T-010** Observability + versioning + semver — _ci_ `P2` (deps: T-001)
 
 ### Phase 1 — Core model & persistence
 

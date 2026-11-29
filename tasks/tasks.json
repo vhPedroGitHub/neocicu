@@ -233,7 +233,7 @@
       "track": "foundations",
       "agent": "ci",
       "priority": "P2",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-001"
       ],
