@@ -65,24 +65,82 @@ class WindowsNsisTests(unittest.TestCase):
             run.assert_not_called()
         self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_refuses_dangling_output_symlink_without_following_it(self):
+        output = self.root / "installer.exe"
+        target = self.root / "outside.exe"
+        try:
+            output.symlink_to(target)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlinks unavailable: {error}")
+        with patch.object(windows_nsis.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "refusing to overwrite"):
+                windows_nsis.build(self.binaries, output, "v1.2.3", "makensis")
+            run.assert_not_called()
+        self.assertTrue(output.is_symlink())
+        self.assertFalse(target.exists())
+
+    def test_resolves_output_parent_symlink_but_not_final_component(self):
+        real_parent = self.root / "real-output"
+        alias_parent = self.root / "output-alias"
+        real_parent.mkdir()
+        try:
+            alias_parent.symlink_to(real_parent, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"directory symlinks unavailable: {error}")
+        output = alias_parent / "installer.exe"
+
+        def fake_makensis(command, cwd, check):
+            staged = Path(next(item.removeprefix("/DOUTPUT=") for item in command if item.startswith("/DOUTPUT=")))
+            staged.write_bytes(b"compiled installer")
+
+        with patch.object(windows_nsis.subprocess, "run", side_effect=fake_makensis):
+            windows_nsis.build(self.binaries, output, "v1.2.3", "makensis")
+        self.assertTrue((real_parent / "installer.exe").is_file())
+        self.assertEqual((alias_parent / "installer.exe").read_bytes(), b"compiled installer")
+
     def test_rejects_invalid_tag(self):
         with self.assertRaisesRegex(ValueError, "tag must have"):
             windows_nsis.build(self.binaries, self.root / "out.exe", "latest", "makensis")
+
+    def test_template_preflights_before_writes_and_uses_bounded_uninstall(self):
+        template = SCRIPT.with_name("neocicu.nsi").read_text(encoding="utf-8")
+        install_section = template.split('Section "Install"', 1)[1].split("SectionEnd", 1)[0]
+        self.assertLess(install_section.index("!insertmacro PreflightInstall"), install_section.index("CreateDirectoryW"))
+        self.assertNotIn("RMDir /r", template)
+        self.assertNotIn("WriteReg", template)
+        self.assertNotIn("DeleteReg", template)
+        helper = SCRIPT.with_name("remove-owned-shortcut.ps1").read_text(encoding="utf-8")
+        self.assertIn("$actualDigest -ne $expectedDigest", helper)
+        self.assertIn("$link.TargetPath", helper)
 
     def test_compiles_with_isolated_staging_and_explicit_payload(self):
         output = self.root / "out.exe"
 
         def fake_makensis(command, cwd, check):
             self.assertTrue(Path(cwd, "payload", "neocicu.exe").is_file())
-            self.assertIn(f"/DOUTPUT={output.resolve()}", command)
+            self.assertTrue(Path(cwd, "payload", windows_nsis.HELPER_FILE).is_file())
+            staged = Path(next(item.removeprefix("/DOUTPUT=") for item in command if item.startswith("/DOUTPUT=")))
             self.assertTrue(any(item.startswith("/DPAYLOAD=") for item in command))
             self.assertIn("/DVERSION=1.2.3", command)
-            output.write_bytes(b"unsigned fixture installer")
+            staged.write_bytes(b"unsigned fixture installer")
 
         with patch.object(windows_nsis.subprocess, "run", side_effect=fake_makensis):
             windows_nsis.build(self.binaries, output, "v1.2.3", "makensis")
         self.assertGreater(output.stat().st_size, 0)
-        self.assertFalse(any(self.root.glob("neocicu-nsis-*")))
+        self.assertFalse(any(self.root.glob(".neocicu-nsis-*")))
+
+    def test_does_not_overwrite_output_created_during_compilation(self):
+        output = self.root / "out.exe"
+
+        def fake_makensis(command, cwd, check):
+            staged = Path(next(item.removeprefix("/DOUTPUT=") for item in command if item.startswith("/DOUTPUT=")))
+            staged.write_bytes(b"compiled installer")
+            output.write_bytes(b"concurrent user's file")
+
+        with patch.object(windows_nsis.subprocess, "run", side_effect=fake_makensis):
+            with self.assertRaisesRegex(ValueError, "created during packaging"):
+                windows_nsis.build(self.binaries, output, "v1.2.3", "makensis")
+        self.assertEqual(output.read_bytes(), b"concurrent user's file")
 
 
 if __name__ == "__main__":

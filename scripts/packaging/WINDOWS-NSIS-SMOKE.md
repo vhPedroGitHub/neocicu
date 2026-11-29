@@ -3,7 +3,15 @@
 Run only on a disposable `windows-latest` runner with `contents: read`, no
 secrets, no signing, and no release or artifact publication. Build or provide
 the three x86_64 Windows `.exe` files and copy `LICENSE` and `README.md` into
-one input directory. Install NSIS on the runner, then run:
+one input directory. The installer is fresh-install-only: it refuses any
+existing install directory or Neocicu Start Menu folder, including for GUI
+directory selection and silent `/D=...`; it does not upgrade, repair, relocate,
+or support parallel installs. The selected install directory's parent must
+already exist. The same section preflight runs after the GUI directory page or
+for the silent `/D` path. The packager refuses an existing or symlinked final
+output path, builds in a same-volume staging directory, and publishes without
+overwriting a path created concurrently; symlinked parent directories resolve
+to their canonical destination. Install NSIS on the runner, then run:
 
 ```powershell
 python scripts/packaging/windows-nsis.py `
@@ -14,10 +22,23 @@ python scripts/packaging/windows-nsis.py `
 
 Check the output with `makensis`'s successful exit status and `Get-Item`; do
 not treat compilation as installer execution. For an end-to-end smoke, use a
-disposable Windows VM/runner account: install to a temporary per-user location,
-verify the three binaries, docs, and Start Menu shortcut, create an unrelated
-sentinel file in the install directory, then uninstall. Confirm the listed
-payload and shortcut are removed, the sentinel remains (so the non-empty
-directory is preserved), and no elevation prompt or system registry entry was
-used. Remove the VM/runner rather than relying on that environment for real
-work. The NSIS installer is unsigned.
+disposable Windows VM/runner account. Verify that both an occupied `/D` path
+(including preexisting `README.md` and `LICENSE`) and a preexisting Start Menu
+link are rejected without changing their bytes. Then install to a fresh
+temporary per-user location, verify the payload, docs, CLI output, and shortcut,
+and uninstall. Confirm installed known files and the owned shortcut are
+removed, an in-directory sentinel remains, and a replaced unrelated shortcut
+survives uninstall. The uninstaller checks both the shortcut's saved SHA-256
+and target; if it cannot prove ownership, it leaves the link in place.
+Ownership is content-based, so a byte-identical replacement with the same
+target cannot be distinguished from the original link.
+
+The uninstaller only removes listed payload paths and attempts non-recursive
+removal of directories; unexpected files are preserved. A failure after writes
+may leave a partial fresh install for manual inspection; there is no rollback,
+upgrade, relocation, registry integration, signing, or automatic cleanup of
+user data. A changed/corrupt shortcut or unavailable PowerShell helper is
+preserved rather than guessed at. Known payload filenames are removed from the
+exclusive install directory; unknown files are never recursively deleted. No
+elevation prompt or system registry entry is used. Remove the VM/runner rather
+than relying on that environment for real work. The NSIS installer is unsigned.

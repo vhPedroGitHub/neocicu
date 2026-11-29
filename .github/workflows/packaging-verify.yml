@@ -98,6 +98,51 @@ jobs:
           if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
             throw "NSIS installer was not produced"
           }
+      - name: Windows NSIS preflight collision regressions
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD 'dist\neocicu-v0.0.0-windows-x86_64-setup.exe'
+          $occupied = Join-Path $env:RUNNER_TEMP 'neocicu-occupied-target'
+          if (Test-Path -LiteralPath $occupied) { throw "Occupied-target fixture already exists" }
+          New-Item -ItemType Directory -Path $occupied | Out-Null
+          $readme = Join-Path $occupied 'README.md'
+          $license = Join-Path $occupied 'LICENSE'
+          $readmeBytes = [Text.Encoding]::UTF8.GetBytes('README sentinel bytes')
+          $licenseBytes = [Text.Encoding]::UTF8.GetBytes('LICENSE sentinel bytes')
+          [IO.File]::WriteAllBytes($readme, $readmeBytes)
+          [IO.File]::WriteAllBytes($license, $licenseBytes)
+          $rejected = Start-Process -FilePath $installer -ArgumentList "/S /D=$occupied" -Wait -PassThru
+          if ($rejected.ExitCode -eq 0) { throw "Installer accepted occupied /D destination" }
+          if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($readme)) -ne [Convert]::ToBase64String($readmeBytes) -or
+              [Convert]::ToBase64String([IO.File]::ReadAllBytes($license)) -ne [Convert]::ToBase64String($licenseBytes)) {
+            throw "Rejected occupied destination changed README.md or LICENSE sentinel bytes"
+          }
+          if ((Get-ChildItem -LiteralPath $occupied -Force | Measure-Object).Count -ne 2) {
+            throw "Rejected occupied destination created unexpected files"
+          }
+          Remove-Item -LiteralPath $readme, $license
+          Remove-Item -LiteralPath $occupied
+
+          $shortcutDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Neocicu'
+          $shortcut = Join-Path $shortcutDir 'Neocicu.lnk'
+          $menuCollisionTarget = Join-Path $env:RUNNER_TEMP 'neocicu-menu-collision-target'
+          if (Test-Path -LiteralPath $shortcutDir) { throw "Start Menu collision fixture already exists" }
+          if (Test-Path -LiteralPath $menuCollisionTarget) { throw "Menu-collision destination fixture already exists" }
+          New-Item -ItemType Directory -Path $shortcutDir | Out-Null
+          $shell = New-Object -ComObject WScript.Shell
+          $fixtureLink = $shell.CreateShortcut($shortcut)
+          $fixtureLink.TargetPath = "$env:SystemRoot\System32\notepad.exe"
+          $fixtureLink.Save()
+          $shortcutBefore = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shortcut))
+          $rejected = Start-Process -FilePath $installer -ArgumentList "/S /D=$menuCollisionTarget" -Wait -PassThru
+          if ($rejected.ExitCode -eq 0) { throw "Installer accepted a preexisting Start Menu link" }
+          if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($shortcut)) -ne $shortcutBefore) {
+            throw "Rejected install changed the preexisting Start Menu link"
+          }
+          if (Test-Path -LiteralPath $menuCollisionTarget) { throw "Rejected Start Menu collision created the install directory" }
+          Remove-Item -LiteralPath $shortcut
+          Remove-Item -LiteralPath $shortcutDir
       # Linux unsigned .deb (T-801). Reuses scripts/package-deb.sh.
       - name: Package .deb (Linux amd64, unsigned)
         if: matrix.os == 'ubuntu-latest'
@@ -139,7 +184,9 @@ jobs:
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP 'neocicu-nsis-smoke'
           $outsideSentinel = Join-Path $env:RUNNER_TEMP 'neocicu-unrelated-sentinel.txt'
-          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Neocicu\Neocicu.lnk'
+          $shortcutDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Neocicu'
+          $shortcut = Join-Path $shortcutDir 'Neocicu.lnk'
+          $shell = New-Object -ComObject WScript.Shell
           if (Test-Path -LiteralPath $installDir) { throw "Smoke install path already exists" }
           if (Test-Path -LiteralPath $shortcut) { throw "Smoke shortcut path already exists" }
           Set-Content -LiteralPath $outsideSentinel -Value 'preserve-me' -NoNewline
@@ -147,7 +194,7 @@ jobs:
           # NSIS requires /D to be the last argument and unquoted.
           $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Silent NSIS install failed: $($install.ExitCode)" }
-          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'uninstall.exe')) {
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'remove-owned-shortcut.ps1', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
             if (-not (Test-Path -LiteralPath (Join-Path $installDir $name) -PathType Leaf)) {
               throw "Installed file missing: $name"
             }
@@ -160,7 +207,7 @@ jobs:
           Set-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Value 'preserve-me' -NoNewline
           $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Silent NSIS uninstall failed: $($uninstall.ExitCode)" }
-          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'uninstall.exe')) {
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'remove-owned-shortcut.ps1', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
             if (Test-Path -LiteralPath (Join-Path $installDir $name)) { throw "Uninstall left installed file: $name" }
           }
           if (Test-Path -LiteralPath $shortcut) { throw "Uninstall left Start Menu shortcut" }
@@ -173,6 +220,32 @@ jobs:
           Remove-Item -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt')
           if (Get-ChildItem -LiteralPath $installDir -Force) { throw "Uninstall left unexpected files" }
           Remove-Item -LiteralPath $installDir
+
+          # Replacing the owned shortcut with another valid .lnk must not make
+          # the uninstaller delete that unrelated replacement.
+          $replacementInstall = Join-Path $env:RUNNER_TEMP 'neocicu-nsis-replacement-smoke'
+          $second = Start-Process -FilePath $installer -ArgumentList "/S /D=$replacementInstall" -Wait -PassThru
+          if ($second.ExitCode -ne 0) { throw "Second silent NSIS install failed: $($second.ExitCode)" }
+          # The actual owned link exists now, so move in a separately created
+          # unrelated link to replace it.
+          $replacementPath = Join-Path $shortcutDir 'Neocicu.replacement.lnk'
+          $replacement = $shell.CreateShortcut($replacementPath)
+          $replacement.TargetPath = "$env:SystemRoot\System32\notepad.exe"
+          $replacement.Save()
+          [IO.File]::Delete($shortcut)
+          [IO.File]::Move($replacementPath, $shortcut)
+          $secondUninstall = Start-Process -FilePath (Join-Path $replacementInstall 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($secondUninstall.ExitCode -ne 0) { throw "Replacement smoke uninstall failed: $($secondUninstall.ExitCode)" }
+          if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+            throw "Uninstaller deleted an unrelated replacement Start Menu link"
+          }
+          $replacementTarget = $shell.CreateShortcut($shortcut).TargetPath
+          if (-not [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetFullPath($replacementTarget), [IO.Path]::GetFullPath("$env:SystemRoot\System32\notepad.exe"))) {
+            throw "Uninstaller changed the unrelated replacement shortcut target"
+          }
+          if (Test-Path -LiteralPath $replacementInstall) { throw "Replacement install left its known files behind" }
+          Remove-Item -LiteralPath $shortcut
+          Remove-Item -LiteralPath $shortcutDir
           Remove-Item -LiteralPath $outsideSentinel -Force
       # Read-only package metadata, integrity, extraction + CLI smoke.
       - name: .deb metadata, integrity, extraction + CLI smoke

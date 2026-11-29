@@ -9,26 +9,106 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+!define START_MENU_DIR "$SMPROGRAMS\Neocicu"
+!define START_MENU_LINK "${START_MENU_DIR}\Neocicu.lnk"
+!define SHORTCUT_HELPER "$INSTDIR\remove-owned-shortcut.ps1"
+!define SHORTCUT_MARKER "$INSTDIR\.neocicu-shortcut.sha256"
+
+!macro PreflightInstall
+  ; Check both shared locations before creating either. GetFileAttributesW also
+  ; rejects existing files/directories selected through the directory page or /D.
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
+  IntCmp $0 -1 check_start_menu install_destination_exists install_destination_exists
+install_destination_exists:
+  SetErrorLevel 2
+  MessageBox MB_ICONSTOP|MB_OK "Install destination already exists. Neocicu NSIS supports fresh installs only; choose a new empty path."
+  Abort
+
+check_start_menu:
+  System::Call 'kernel32::GetFileAttributesW(w "${START_MENU_DIR}") i.r0'
+  IntCmp $0 -1 preflight_done start_menu_exists start_menu_exists
+start_menu_exists:
+  SetErrorLevel 2
+  MessageBox MB_ICONSTOP|MB_OK "The Neocicu Start Menu folder already exists. It will not be modified."
+  Abort
+
+preflight_done:
+!macroend
+
+Function .onInstFailed
+  SetErrorLevel 3
+  MessageBox MB_ICONSTOP|MB_OK "Neocicu installation failed after writing may have started. No recursive cleanup was attempted; inspect the chosen install path."
+FunctionEnd
+
 Section "Install"
+  !insertmacro PreflightInstall
+
+  ; Exclusive directory creation closes the preflight-to-create race. Require
+  ; the chosen parent to exist; do not create directories outside our scope.
+  System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR", p0) i.r0'
+  IntCmp $0 0 install_dir_failed install_dir_created install_dir_created
+install_dir_created:
+  System::Call 'kernel32::CreateDirectoryW(w "${START_MENU_DIR}", p0) i.r0'
+  IntCmp $0 0 start_menu_dir_failed start_menu_dir_created start_menu_dir_created
+start_menu_dir_created:
+
+  SetOverwrite off
   SetOutPath "$INSTDIR"
+  IfErrors install_failed
   File "${PAYLOAD}\neocicu.exe"
+  IfErrors install_failed
   File "${PAYLOAD}\neocicu-cli.exe"
+  IfErrors install_failed
   File "${PAYLOAD}\neocicu-mcp.exe"
+  IfErrors install_failed
   File "${PAYLOAD}\LICENSE"
+  IfErrors install_failed
   File "${PAYLOAD}\README.md"
-  CreateDirectory "$SMPROGRAMS\Neocicu"
-  CreateShortcut "$SMPROGRAMS\Neocicu\Neocicu.lnk" "$INSTDIR\neocicu.exe"
+  IfErrors install_failed
+  File "${PAYLOAD}\remove-owned-shortcut.ps1"
+  IfErrors install_failed
+
+  ; Helper creates the link without replacing an existing file and stores its
+  ; SHA-256 identity for a later ownership check during uninstall.
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SHORTCUT_HELPER}" -Mode Install -ShortcutPath "${START_MENU_LINK}" -ExpectedTarget "$INSTDIR\neocicu.exe" -MarkerPath "${SHORTCUT_MARKER}"' $0
+  IntCmp $0 0 shortcut_created install_failed
+
+shortcut_created:
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  IfErrors install_failed
+  Goto install_done
+
+install_dir_failed:
+  SetErrorLevel 2
+  MessageBox MB_ICONSTOP|MB_OK "Could not exclusively create the install directory. It may have been created by another process; no files were installed."
+  Abort
+
+start_menu_dir_failed:
+  RMDir "$INSTDIR"
+  SetErrorLevel 2
+  MessageBox MB_ICONSTOP|MB_OK "Could not exclusively create the Neocicu Start Menu folder. No payload files were installed."
+  Abort
+
+install_failed:
+  SetErrorLevel 3
+  MessageBox MB_ICONSTOP|MB_OK "Neocicu installation was incomplete. Only exact known paths are managed; inspect the install and Start Menu folders before retrying."
+  Abort
+
+install_done:
 SectionEnd
 
 Section "Uninstall"
-  Delete "$SMPROGRAMS\Neocicu\Neocicu.lnk"
-  RMDir "$SMPROGRAMS\Neocicu"
+  ; The helper deletes only the exact shortcut created by this install. If the
+  ; link changed or ownership cannot be verified, it is deliberately preserved.
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SHORTCUT_HELPER}" -Mode Uninstall -ShortcutPath "${START_MENU_LINK}" -ExpectedTarget "$INSTDIR\neocicu.exe" -MarkerPath "${SHORTCUT_MARKER}"' $0
+  RMDir "${START_MENU_DIR}"
   Delete "$INSTDIR\neocicu.exe"
   Delete "$INSTDIR\neocicu-cli.exe"
   Delete "$INSTDIR\neocicu-mcp.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\remove-owned-shortcut.ps1"
+  Delete "${SHORTCUT_MARKER}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
