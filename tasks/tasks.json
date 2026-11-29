@@ -211,7 +211,7 @@
       "track": "foundations",
       "agent": "qa",
       "priority": "P1",
-      "status": "in_progress",
+      "status": "done",
       "deps": [
         "T-001"
       ],
