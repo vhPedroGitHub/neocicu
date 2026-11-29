@@ -42,9 +42,10 @@ Tags through `v0.1.5` publish portable `.tar.gz` archives for Linux x86_64,
 Windows x86_64 and macOS x86_64/aarch64, per-target `SHA256SUMS` files and a
 CycloneDX SBOM; they do **not** contain the T-801 additions below.
 **Newly tagged releases built by this `release.yml`** additionally produce a
-Windows portable `.zip`, a combined `SHA256SUMS` manifest, SHA-256 for every
-artifact including the SBOM, reproducible archive metadata where GNU tar is
-available, and outputs verified before publication (T-801; see
+Windows portable `.zip` and a combined `SHA256SUMS` manifest covering the
+archives and SBOM, not the checksum manifests themselves. They also verify
+outputs before publication and use reproducible archive metadata where GNU tar
+is available (T-801; see
 [Artifacts](#artifacts-t-801)).
 **Original T-801 installer acceptance is retained** (per-platform installers +
 checksums; see `tasks/T-801.md`); the hardened portable slice above is a
@@ -86,9 +87,10 @@ to T-804.
 
 ## Artifacts (T-801)
 
-Built per tag by `release.yml` (no signing); this workflow currently ships
-portable archives + checksums + SBOM only; applies to tags built with this
-workflow version, not retroactively to earlier `v0.1.x` tags. **No per-OS
+This `release.yml` builds portable archives, checksums and the SBOM (no
+signing). The artifact list applies to tags built with this workflow version;
+see [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
+published downloads. **No per-OS
 installer is produced yet**; original T-801 installer acceptance is retained
 and a smallest-slice proposal is in [PACKAGING-T801](PACKAGING-T801.md).
 Packaging logic lives in `scripts/package-portable.sh`, `scripts/checksums.sh`,

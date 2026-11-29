@@ -8,7 +8,8 @@ foundation described below.
 [![CI](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml/badge.svg)](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> Status: **early preview (v0.1.5)**. See [`PLAN.md`](PLAN.md) and
+> Status: **early preview**. See [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases)
+> for published builds, and [`PLAN.md`](PLAN.md) and
 > [`tasks/board.md`](tasks/board.md) for scope and roadmap. It is not a complete
 > electronics-design application yet.
 
