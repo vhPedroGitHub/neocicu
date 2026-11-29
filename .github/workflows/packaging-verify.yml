@@ -1,0 +1,76 @@
+name: Packaging verify (non-publishing)
+
+# Build packaging on NATIVE runners and verify it, WITHOUT publishing:
+# no release, no tag, no `contents: write`, no secrets, no artifact upload.
+# Mirrors the packaging path used by release.yml. Not part of normal CI.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/**
+      - .github/workflows/packaging-verify.yml
+      - .github/workflows/release.yml
+      - .github/workflows/supply-chain.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-packaging:
+    name: verify packaging (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target ${{ matrix.target }} \
+            -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="${{ matrix.name }}"
+          rm -rf dist
+          mkdir -p dist
+          bash scripts/package-portable.sh \
+            v0.0.0 "$name" "${{ matrix.target }}" "${{ matrix.os }}" \
+            "target/${{ matrix.target }}/release" dist
+          ls -la dist
+      - name: Checksums + integrity (non-publishing verify)
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="${{ matrix.name }}"
+          tag="v0.0.0"
+          artifacts=("dist/neocicu-${tag}-${name}.tar.gz")
+          expected=("neocicu-${tag}-${name}.tar.gz")
+          tar -tzf "${artifacts[0]}" >/dev/null
+          if [ "$name" = "windows-x86_64" ]; then
+            artifacts+=("dist/neocicu-${tag}-${name}.zip")
+            expected+=("neocicu-${tag}-${name}.zip")
+            bash scripts/verify-zip.sh "${artifacts[1]}"
+          fi
+          bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
+          bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
+          bash scripts/assert-checksum-file-set.sh dist "SHA256SUMS-${name}.txt" "${expected[@]}"
+          test -s "dist/SHA256SUMS-${name}.txt"

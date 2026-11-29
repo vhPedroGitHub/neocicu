@@ -4,7 +4,7 @@ use neocicu_model::netlist::{
     ComponentRef, Design, Endpoint, NetId, NetRef, Scoped, Sheet, Terminal,
 };
 use neocicu_model::{Component, ComponentKind, Parameter, ParameterValue, Pin, PinKind, Unit};
-use neocicu_sim_core::dc::{self, DcError, OperatingPoint, Terminals};
+use neocicu_sim_core::dc::{self, Backend, DcError, OperatingPoint, Terminals};
 
 use ComponentKind::{CurrentSource, Resistor, VoltageSource};
 
@@ -147,6 +147,57 @@ fn solves_divider_fixture_with_kirchhoff_and_reproducible_order() {
         declaration.name = Some("renamed".into());
     }
     assert_eq!(c.solve().unwrap(), point);
+}
+
+#[test]
+fn solves_norton_fixture_with_independent_analytic_reference() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/norton/expected.json")).unwrap();
+    let number = |group: &str, key: &str| fixture[group][key]["value"].as_f64().unwrap();
+    let tol = &fixture["tolerances"]["analytic_vs_numeric"];
+    let voltage_tol = tol["voltage_abs"].as_f64().unwrap();
+    let current_tol = tol["current_abs"].as_f64().unwrap();
+    let power_tol = tol["power_abs"].as_f64().unwrap();
+    let mut c = Circuit::default();
+    // Topology and polarities transcribed from norton.cir; this test is not a
+    // SPICE parser, and the expected values are independent nodal analysis.
+    c.add("I1", CurrentSource, number("parameters", "I1"), ["0", "a"]);
+    c.add("R1", Resistor, number("parameters", "R1"), ["a", "b"]);
+    c.add("R2", Resistor, number("parameters", "R2"), ["a", "0"]);
+    c.add("R3", Resistor, number("parameters", "R3"), ["b", "0"]);
+
+    let design = design(c.sheet.clone());
+    let flat = design.flatten("main").unwrap();
+    let r1 = number("parameters", "R1");
+    let r2 = number("parameters", "R2");
+    let r3 = number("parameters", "R3");
+    for backend in [Backend::Sparse, Backend::Dense] {
+        let point = dc::solve_with_backend(&flat, &c.roles, backend).unwrap();
+        let va = point.node_voltages[&node("a")];
+        let vb = point.node_voltages[&node("b")];
+        let i1 = point.branch_currents[&component("R1")];
+        let i2 = point.branch_currents[&component("R2")];
+        let i3 = point.branch_currents[&component("R3")];
+        let source = point.branch_currents[&component("I1")];
+        close(va, number("analytical", "V(a)"), voltage_tol);
+        close(vb, number("analytical", "V(b)"), voltage_tol);
+        close(i1, number("analytical", "I(R1)"), current_tol);
+        close(i2, number("analytical", "I(R2)"), current_tol);
+        close(i3, number("analytical", "I(R3)"), current_tol);
+        close(source, number("analytical", "I_source"), current_tol);
+        close(i1 + i2 - source, 0.0, current_tol); // KCL, node a (source injects)
+        close(i3 - i1, 0.0, current_tol); // KCL, node b
+        close(i1 * r1 + i3 * r3 - va, 0.0, voltage_tol); // KVL, a -> b -> 0
+        close(i2 * r2 - va, 0.0, voltage_tol); // KVL, a -> 0
+        close(
+            i1 * i1 * r1 + i2 * i2 * r2 + i3 * i3 * r3,
+            number("analytical", "P_total"),
+            power_tol,
+        );
+        close(va * source, number("analytical", "P_total"), power_tol);
+        close(point.max_kcl_residual_amps, 0.0, current_tol);
+        close(point.max_voltage_residual_volts, 0.0, voltage_tol);
+    }
 }
 
 #[test]

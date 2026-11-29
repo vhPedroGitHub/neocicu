@@ -1,23 +1,39 @@
 # Neocicu
 
-**The open-source, agent-native electronics design environment.**
-Digital · analog · microcontrollers — **real-time realistic simulation** + **3D design**, **native MCP** for AI agents. Cross-platform, **pure Rust**.
+**An open-source, agent-native electronics design environment in progress.**
+The goal is digital, analog and microcontroller design with real-time realistic
+simulation, 3D and MCP tools, built in pure Rust. This preview ships only the
+foundation described below.
 
 [![CI](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml/badge.svg)](https://github.com/vhPedroGitHub/neocicu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> Status: **early scaffold (v0.1.5)**. See [`PLAN.md`](PLAN.md) and [`tasks/board.md`](tasks/board.md) for the roadmap. Not yet feature-complete.
+> Status: **early preview**. See [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases)
+> for published builds, and [`PLAN.md`](PLAN.md) and
+> [`tasks/board.md`](tasks/board.md) for scope and roadmap. It is not a complete
+> electronics-design application yet.
 
-## Why Neocicu
+## What works in this build
 
-There is no modern open-source electronics tool that is **easy *and* deep**, integrated with **AI agents**, with **real-time realistic simulation** and **3D**, in **Rust**. Neocicu is.
+- **Core model**: versioned components, pins, typed SI parameters, expressions,
+  hierarchical netlist flattening and deterministic IDs.
+- **Linear DC**: modified nodal analysis with dense and sparse LU backends,
+  explicit ground and pin roles, residuals and checked diagnostics.
+- **Desktop shell**: egui/eframe window, dockable panels, light/dark themes,
+  keyboard organizer and persisted layout.
+- **Persistence**: versioned `.ncic`, explicit backup/recovery, `.ncic` workspaces
+  with variants, BOM groups and an atomic replacement path.
+- **Libraries and history**: syntax-only KiCad/SPICE import, versioned catalog
+  resolution, component bundles and headless/GUI/MCP undo-redo handlers.
+- **Verification**: analytic DC fixtures (divider and Norton), seeded DC property
+  tests, read-only Ubuntu CI with a pinned ngspice corpus check, a report-only
+  code-coverage artifact (no gate) and sanitized local observability.
 
-- **Analog + digital + mixed-signal**, **real-time** simulation with real-world effects (tolerances, noise, temperature, parasitics, EMI, power integrity, aging, Monte-Carlo, worst-case, thermal…).
-- **Every** circuit element + **every** meter (multimeter, scope, spectrum, logic, network analyzer, power, LCR…).
-- **Microcontrollers**: QEMU/simavr/Renode backends, full peripherals, firmware co-simulation, HIL, industry protocols.
-- **3D**: realistic PCB + parametric enclosures, export STEP/STL/3MF, 3D printing, mechanical-aware sim.
-- **MCP** server: AIs natively **create, edit, simulate**, build complex projects.
-- **Cross-platform**: Linux · Windows · macOS. **Pure Rust**. **MIT**.
+## Roadmap
+
+Analog nonlinear/transient/AC and mixed-signal simulation, the full component and
+instrument catalogs, schematic editing, 3D, microcontroller backends and working
+MCP tools are planned, not shipped. The non-goal is to claim otherwise.
 
 ## Architecture
 
@@ -25,23 +41,24 @@ Pure-Rust Cargo workspace. See the [architecture](docs/ARCHITECTURE.md), [gettin
 
 | Crate | Role |
 |---|---|
-| `neocicu-app` | egui + wgpu desktop app |
-| `neocicu-model` | core design model |
-| `neocicu-schematic` | schematic capture |
-| `neocicu-sim-core` | real-time mixed-signal engine |
-| `neocicu-persistence` | `.ncic` format + libraries |
-| `neocicu-mcu` | microcontroller backends |
-| `neocicu-d3` | 3D modeling + export |
-| `neocicu-mcp-server` | MCP server for AI agents |
-| `neocicu-cli` | headless CLI for CI/agents |
+| `neocicu-app` | desktop shell: docking, themes, persisted layout |
+| `neocicu-model` | core design model and netlist flattening |
+| `neocicu-schematic` | planned schematic capture |
+| `neocicu-sim-core` | linear DC solver; mixed-signal engine is the goal |
+| `neocicu-persistence` | `.ncic` v1, backups, libraries, workspaces, undo |
+| `neocicu-mcu` | planned microcontroller backends |
+| `neocicu-d3` | planned 3D modeling and export |
+| `neocicu-mcp-server` | diagnostics scaffold plus history handlers |
+| `neocicu-cli` | scaffold with local diagnostics |
+| `neocicu-observability` | shared local logging and sanitized panic policy |
 
 ## Quickstart
 
 ```bash
 # build + test
 cargo test --workspace
-cargo run -p neocicu-app          # GUI (added in task T-101)
-cargo run -p neocicu-mcp-server   # MCP server (added in task T-401)
+cargo run -p neocicu-app          # desktop shell (T-101)
+cargo run -p neocicu-mcp-server   # scaffold only; tools need T-401
 cargo run -p neocicu-cli -- --help
 ```
 

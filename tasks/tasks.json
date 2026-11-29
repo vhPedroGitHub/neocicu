@@ -211,7 +211,7 @@
       "track": "foundations",
       "agent": "qa",
       "priority": "P1",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-001"
       ],
@@ -233,7 +233,7 @@
       "track": "foundations",
       "agent": "ci",
       "priority": "P2",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-001"
       ],
@@ -254,7 +254,7 @@
       "track": "gui",
       "agent": "gui",
       "priority": "P0",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-001"
       ],
@@ -580,14 +580,14 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P0",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-112"
       ],
       "area": [
         "crates/sim-core"
       ],
-      "description": "Modified nodal analysis, sparse matrices, LU/KLU-style factorization, pivoting, complex AC, reuse symbolic.",
+      "description": "Modified nodal analysis for linear DC, sparse matrices, LU-style factorization and pivoting. Complex AC and symbolic reuse belong to T-304 and later work.",
       "acceptance": [
         "linear circuits solved",
         "stable",
@@ -1620,7 +1620,7 @@
       "track": "release",
       "agent": "security",
       "priority": "P1",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-002"
       ],

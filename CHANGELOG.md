@@ -1,11 +1,34 @@
 # Changelog
 
-> Status: preparing `0.1.0`. Publication is only complete after the GitHub
-> Release and GitHub Pages workflows finish successfully.
+> See [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases)
+> for published versions and downloadable artifacts.
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
+
+## [0.1.6] - 2026-11-29
+
+### Added
+- Independent Norton DC golden and Rust checks on both dense and sparse
+  backends, with KCL/KVL, power and residual verification (T-009).
+- Read-only Ubuntu CI checks for Python fixture tests and a real divider/RC
+  corpus pinned to ngspice 42, plus a separate report-only LLVM code-coverage
+  artifact with no threshold (T-009).
+- Documentation and landing status reconciled with the merged implementation:
+  linear DC, sparse LU, desktop shell, persistence, libraries, history,
+  observability and supply-chain checks.
+- Portable Windows `.zip` alongside `.tar.gz`, a combined `SHA256SUMS`
+  manifest covering the archives and CycloneDX SBOM, and native CI
+  verification on Linux, Windows and both macOS architectures (T-801).
+
+### Changed
+- Release packaging now verifies per-platform manifests and archive integrity
+  after download and checks the SBOM against its upstream digest (T-801).
+
+### Notes
+- No installers, signatures, MCP tools, nonlinear/transient/AC simulation,
+  MCU backends or 3D export are claimed as shipped by this update.
 
 ## [0.1.5] - 2026-11-29
 

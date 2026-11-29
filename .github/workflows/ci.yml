@@ -50,6 +50,61 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test --workspace --all-features
 
+  ngspice-fixtures:
+    name: ngspice fixtures (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      NGSPICE_PACKAGE_VERSION: 42+ds-3build1
+      NGSPICE_RELEASE_MARKER: ngspice-42
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned ngspice
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "ngspice=${NGSPICE_PACKAGE_VERSION}"
+          ngspice --version | tee "$RUNNER_TEMP/ngspice-version.txt"
+          grep -Fq "$NGSPICE_RELEASE_MARKER" "$RUNNER_TEMP/ngspice-version.txt"
+      - name: Python fixture unit tests
+        run: python3 -m unittest discover -s tests -p 'test_verify_ngspice.py'
+      - name: Real ngspice corpus
+        run: python3 tests/verify_ngspice.py
+
+  coverage:
+    name: coverage report (report-only)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Generate report-only coverage
+        id: coverage
+        run: |
+          set -euo pipefail
+          scripts/coverage.sh | tee "$RUNNER_TEMP/coverage-output.txt"
+          run_dir="$(sed -n 's/^COVERAGE_RUN_DIR=//p' "$RUNNER_TEMP/coverage-output.txt" | head -n 1)"
+          test -n "$run_dir"
+          echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
+      - name: Upload report files only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neocicu-coverage-report
+          if-no-files-found: error
+          path: |
+            ${{ steps.coverage.outputs.run_dir }}/report.txt
+            ${{ steps.coverage.outputs.run_dir }}/lcov.info
+            ${{ steps.coverage.outputs.run_dir }}/llvm-cov.stderr
+            ${{ steps.coverage.outputs.run_dir }}/test.log
+            ${{ steps.coverage.outputs.run_dir }}/html/**
+
   build:
     name: build (${{ matrix.os }})
     strategy:

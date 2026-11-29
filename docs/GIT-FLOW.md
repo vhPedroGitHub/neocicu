@@ -1,11 +1,14 @@
 # Git flow
 
-Trunk-based-with-`develop`, PR-only. Nothing reaches `main` except via release.
+Trunk-based with `develop`, PR-only. The normal path is feature → `develop` →
+release → `main`; small verified feature fixes may also target `main` by
+exception (for example PR #27). `main` must always stay releasable.
 
 ## Branches
 
-- **`main`** — always releasable; protected; merged only from `release/*`,
-  `hotfix/*`, or release automation. Tags `vX.Y.Z` cut from `main`.
+- **`main`** — always releasable; protected; normally merged from `release/*`,
+  `hotfix/*`, or release automation, with explicit small feature exceptions.
+  Tags `vX.Y.Z` cut from `main`.
 - **`develop`** — integration; protected; feature PRs target `develop`.
 - **`feature/<TASK-ID>-<name>`** — e.g. `feature/t-301-mna-solver`. From `develop`.
 - **`release/X.Y.Z`** — stabilize; PR to `main`; then back-merge to `develop`.
@@ -28,7 +31,12 @@ Trunk-based-with-`develop`, PR-only. Nothing reaches `main` except via release.
 ## Release
 
 See `docs/RELEASING.md`. `vX.Y.Z` tag → CI cross-platform build → GitHub
-Release + signed artifacts + checksums + changelog → **mark tasks done**.
+Release + portable archives + checksums + SBOM + changelog → **mark tasks done**.
+Portable archives (+ Windows `.zip`), SHA-256 checksums and SBOM are
+produced by `release.yml` for newly tagged releases (T-801);
+signing/notarization remains a target (T-802). Per-OS installers are not
+currently shipped; original T-801 installer acceptance is retained (not done)
+and a smallest-slice proposal is in `docs/PACKAGING-T801.md`.
 
 ## Branch protection (apply once, admin)
 

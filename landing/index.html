@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Neocicu — Open-source, agent-native electronics design</title>
-  <meta name="description" content="Neocicu is an early open-source Rust project for electronics design. Explore the roadmap and current development status." />
+  <meta name="description" content="Neocicu is an early open-source Rust preview for electronics design: model, linear DC solver, desktop shell, persistence and libraries. Explore the roadmap and published builds." />
   <meta name="theme-color" content="#08090a" />
   <meta property="og:title" content="Neocicu" />
-  <meta property="og:description" content="An early open-source Rust project for electronics design. See current status and roadmap." />
+  <meta property="og:description" content="An early open-source Rust preview for electronics design. See current status, portable builds and roadmap." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet" />
@@ -28,61 +28,65 @@
       <a href="#roadmap">Roadmap</a>
       <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
     </nav>
-      <a class="btn btn-primary nav-cta" id="nav-download" href="#download">Project status</a>
+      <a class="btn btn-primary nav-cta" id="nav-download" href="#download">Get portable build</a>
   </header>
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">Open source · Rust · In development</p>
-      <h1>An open-source project for<br/>electronics design.</h1>
+      <p class="eyebrow">Open source · Rust · Early preview</p>
+      <h1>An open-source foundation for<br/>electronics design.</h1>
       <p class="lede">
-        Neocicu is an early-stage Rust workspace, not yet a usable, feature-complete
-        electronics design application. The current <strong>develop</strong> branch
-        includes foundational project code and a component model. Simulation, MCU,
-        3D design and MCP integration remain roadmap goals, not available product features.
+        Neocicu now has a versioned component model, <strong>linear DC simulation</strong>,
+        a persistent desktop shell, <code>.ncic</code> project files with workspaces,
+        library import and local diagnostics. It is not yet a complete editor:
+        schematic capture, nonlinear/transient simulation, 3D, microcontrollers and
+        MCP tools remain explicit roadmap work.
       </p>
       <div class="cta-row" id="download">
         <a class="btn btn-primary btn-lg" id="download-primary" data-os="linux"
-           href="https://github.com/vhPedroGitHub/neocicu/blob/develop/PLAN.md">View roadmap</a>
+           href="https://github.com/vhPedroGitHub/neocicu/releases/latest">Get Linux archive</a>
         <div class="dl-more">
           <a class="btn btn-ghost" id="dl-windows" data-os="windows"
-             href="https://github.com/vhPedroGitHub/neocicu/releases">Windows</a>
+             href="https://github.com/vhPedroGitHub/neocicu/releases">Windows .tar.gz</a>
           <a class="btn btn-ghost" id="dl-macos-arm" data-os="macos-arm"
-             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS · Apple Silicon</a>
+             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS ARM .tar.gz</a>
           <a class="btn btn-ghost" id="dl-macos-intel" data-os="macos-intel"
-             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS · Intel</a>
+             href="https://github.com/vhPedroGitHub/neocicu/releases">macOS Intel .tar.gz</a>
           <a class="btn btn-ghost" id="dl-linux" data-os="linux"
-             href="https://github.com/vhPedroGitHub/neocicu/releases">Linux</a>
+             href="https://github.com/vhPedroGitHub/neocicu/releases">Linux .tar.gz</a>
         </div>
         <a class="btn btn-ghost btn-lg" href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">View on GitHub</a>
       </div>
-      <p class="note" id="latest-version">Check project status, roadmap and GitHub Releases. No installers are promised.</p>
+      <p class="note" id="latest-version">Portable archives + SHA-256 checksums + SBOM. No installers, signatures or auto-update are promised yet.</p>
     </section>
 
     <section class="strip" aria-label="At a glance">
-      <div>Early-stage Rust workspace</div>
-      <div>Component model foundations</div>
-      <div>Simulation: roadmap</div>
-      <div>Microcontrollers: roadmap</div>
-      <div>3D design: roadmap</div>
-      <div>MCP for agents: roadmap</div>
+      <div>Early preview</div>
+      <div>Model + netlists + units</div>
+      <div>Linear DC solver: available</div>
+      <div>Desktop shell: available</div>
+      <div>.ncic persistence + workspaces</div>
+      <div>Library import + undo/redo</div>
+      <div>Local observability + supply chain</div>
       <div>Open source · MIT</div>
-      <div>Follow development on GitHub</div>
     </section>
 
-    <section id="simulation" class="section">
-      <h2 id="simulation">Simulation is on the roadmap.</h2>
+    <section id="simulation" class="section" aria-labelledby="simulation-title">
+      <h2 id="simulation-title">Linear DC works. Deeper simulation is on the roadmap.</h2>
       <p class="section-lede">
-        The project aims to build a deterministic mixed-signal engine. A solver and
-        simulation workflows are not currently available; planned capabilities are goals, not shipped features.
+        The current engine solves deterministic linear DC operating points with
+        modified nodal analysis, scaled pivoting and sparse LU. It reports
+        residuals and rejects unsupported or ambiguous configurations. Nonlinear,
+        transient, AC, digital, mixed-signal and real-time analysis are goals.
       </p>
       <div class="grid">
-        <article class="card"><h3>Component model foundations</h3><p>Modified nodal analysis, Newton-Raphson, adaptive transient, AC, DC, 4-state event-driven logic, mixed-signal, firmware co-simulation.</p></article>
-        <article class="card"><h3>3D · roadmap</h3><p>Tolerances, mismatch, noise (thermal/flicker/shot), drift, aging, temperature + self-heating + thermal network, parasitics (ESR/ESL, skin effect, trace), power integrity, EMI/crosstalk, ground bounce.</p></article>
-        <article class="card"><h3>Robustness &amp; yield</h3><p>Monte-Carlo, worst-case corners, sensitivity, stress/derating, reliability, <strong>failure-mode injection</strong> (short/open/drift), honest convergence reporting.</p></article>
-        <article class="card"><h3>Planned catalog and instruments</h3><p>Full analog + digital catalog, sources, sensors, protection, connectors; multimeter, oscilloscope, spectrum, logic, network analyzer, power, LCR. SPICE-compatible (.model/.subckt, ngspice/Xyce).</p></article>
-        <article class="card"><h3>Real-time</h3><p>Wall-clock pacing, pause/step, speed, live parameter editing, hot-reload, deterministic replay, record/restore. Edit while it runs.</p></article>
-        <article class="card"><h3>Testbench</h3><p>Assertions, measurements, golden regression, run in CI. Prove it works.</p></article>
+        <article class="card"><h3>Available: linear DC MNA</h3><p>Ideal resistor and independent source networks, explicit ground and stable pin roles, dense/sparse backends and KCL/constraint diagnostics.</p></article>
+        <article class="card"><h3>Available: checked references</h3><p>Analytic divider, Norton and RC fixtures, seeded DC property tests, read-only CI with pinned ngspice 42 and a report-only code-coverage artifact. Tolerances are published; failures are not hidden.</p></article>
+        <article class="card"><h3>Roadmap: nonlinear + transient</h3><p>Newton-Raphson, gmin/source stepping, adaptive timestep, LTE control, event breakpoints and stiff solvers.</p></article>
+        <article class="card"><h3>Roadmap: AC + SPICE compatibility</h3><p>Small-signal sweep, Bode, `.model`/`.subckt`, SPICE3/XSPICE and independent simulator contrast.</p></article>
+        <article class="card"><h3>Roadmap: real-world effects</h3><p>Tolerances, mismatch, noise (thermal/flicker/shot), drift, aging, temperature, self-heating, parasitics, power integrity, EMI/crosstalk and failure-mode injection.</p></article>
+        <article class="card"><h3>Roadmap: instruments + testbench</h3><p>Full analog + digital catalog, multimeter, oscilloscope, spectrum, logic, network/power/LCR analyzers, assertions and golden regression.</p></article>
+        <article class="card"><h3>Roadmap: real-time</h3><p>Wall-clock pacing, pause/step, speed, live parameter editing, hot-reload, deterministic replay and recording.</p></article>
       </div>
     </section>
 
@@ -109,58 +113,66 @@
     </section>
 
     <section id="mcp" class="section alt">
-      <h2>MCP for AI agents is planned.</h2>
+      <h2>MCP tools are planned; diagnostics already exist.</h2>
       <p class="section-lede">
-        The roadmap includes a native MCP server and agent workflows. No MCP integration is currently available.
+        The MCP binary is currently a scaffold: it has sanitized local logging
+        and transport-independent history handlers. A real stdio/HTTP server and
+        agent tools require T-401 onward.
       </p>
       <div class="grid">
+        <article class="card"><h3>Available: local diagnostics</h3><p>Fixed stderr lifecycle events, filtered verbosity, sanitized panics and empty MCP stdout. No telemetry, no hidden request payloads.</p></article>
+        <article class="card"><h3>Available: history handlers</h3><p>Transport-independent `edit`, `batch_edit`, `undo`, `redo` and `history_state` with typed validation.</p></article>
         <article class="card"><h3>Planned MCP server</h3><p><code>neocicu-mcp</code> over stdio + HTTP. Resources + tools + prompts. Versioned schema. Connect Claude, Codex, OpenCode, any MCP client.</p></article>
         <article class="card"><h3>Planned create &amp; edit tools</h3><p>add/remove/wire/set_param/annotate/batch_edit; undoable transactions.</p></article>
         <article class="card"><h3>Planned complex generation</h3><p>make_filter, make_power_supply, make_amplifier, make_oscillator, make_mcu_subsystem, natural-language→circuit, templates. Output verified.</p></article>
-        <article class="card"><h3>Planned simulation, 3D and MCU tools</h3><p>run_sim, measure, assert, place_3d, make_enclosure, export_step, add_mcu, flash, read_serial.</p></article>
         <article class="card"><h3>Planned headless CLI</h3><p><code>neocicu-cli</code>: new/simulate/erc/drc/export/netlist/3d-export/mcu-build; JSON; CI-friendly.</p></article>
         <article class="card"><h3>Honest results</h3><p>Structured output + what was checked + limits. No fabricated numbers. Nothing silently faked.</p></article>
       </div>
-
     </section>
 
     <section id="roadmap" class="section alt" aria-labelledby="roadmap-title">
       <h2 id="roadmap-title">Roadmap</h2>
       <p class="section-lede">
-        Neocicu is an early-stage Rust workspace. Foundations are being built first; simulation, schematic capture, 3D, MCU co-simulation, MCP and packaging are explicit milestones, not shipped features.
+        The foundation is in place: model and persistence are done, linear DC and
+        the shell are available, and testing is in progress. The remaining
+        milestones are goals, not shipped features.
       </p>
       <div class="grid roadmap-grid">
         <article class="card">
           <h3><span class="roadmap-status status-done">Done</span> Foundations</h3>
-          <p>Pure-Rust workspace, component model, units/expressions, netlists, <code>.ncic</code> persistence, CI, git flow, release pipeline and this landing page.</p>
+          <p>Pure-Rust workspace, CI, git flow, release pipeline, public repo, landing, docs hub and supply-chain checks.</p>
         </article>
         <article class="card">
-          <h3><span class="roadmap-status status-partial">In progress</span> Quality + release hardening</h3>
-          <p>Testing infrastructure, observability, undo/redo, library management, multi-sheet projects, real packaging, signing, auto-update and security review.</p>
+          <h3><span class="roadmap-status status-done">Done</span> Core model &amp; persistence</h3>
+          <p>Components, units/expressions, netlists, <code>.ncic</code>, workspaces with variants/BOM groups, explicit backups and undo/redo.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-done">Done</span> Libraries &amp; desktop shell</h3>
+          <p>Bounded KiCad/SPICE import, versioned catalog resolution, component bundles, dockable persistent themeable shell and local observability.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-partial">In progress</span> Verification &amp; release hardening</h3>
+          <p>Analytic fixtures, seeded solver properties, pinned-ngspice CI checks and a report-only code-coverage artifact are available; installers and signing are not. Nonlinear, transient, AC and mixed-signal analysis remain planned.</p>
+        </article>
+        <article class="card">
+          <h3><span class="roadmap-status status-partial">Available</span> Linear DC simulation</h3>
+          <p>MNA, pivoting, dense/sparse LU and diagnostics ship now. Nonlinear, transient, AC, noise, digital and mixed-signal remain planned.</p>
         </article>
         <article class="card">
           <h3><span class="roadmap-status status-planned">Planned</span> Schematic editor</h3>
           <p>Canvas, symbol library, wiring/buses/junctions, hierarchy, ERC, annotations, BOM, SPICE/KiCad/SVG/PNG/PDF exports.</p>
         </article>
         <article class="card">
-          <h3><span class="roadmap-status status-planned">Planned</span> Simulation</h3>
-          <p>Modified nodal analysis, sparse LU, Newton-Raphson, adaptive transient, AC/DC, noise, Monte-Carlo, 4-state digital, mixed-signal co-sim, real-time probing.</p>
+          <h3><span class="roadmap-status status-planned">Planned</span> Full simulation &amp; instruments</h3>
+          <p>Nonlinear Newton-Raphson, adaptive transient, AC, real-world effects, meters, assertions, SPICE compatibility and real-time probing.</p>
         </article>
         <article class="card">
-          <h3><span class="roadmap-status status-planned">Planned</span> Component libraries</h3>
-          <p>Versioned library manager, analog/digital catalogs, sources/signals, sensors/actuators, protection, vendor SPICE/KiCad/IBIS import.</p>
+          <h3><span class="roadmap-status status-planned">Planned</span> Agent-native tooling</h3>
+          <p>MCP stdio/HTTP transport, create/edit and complex generation tools, simulation/3D/MCU tools, headless CLI, harness and plugins.</p>
         </article>
         <article class="card">
-          <h3><span class="roadmap-status status-planned">Planned</span> 3D design</h3>
-          <p>wgpu viewport, PCB layout, DRC, parametric enclosures, STEP/STL/3MF export, layout-driven parasitics and thermal maps.</p>
-        </article>
-        <article class="card">
-          <h3><span class="roadmap-status status-planned">Planned</span> Microcontrollers</h3>
-          <p>MCU backend trait, QEMU/simavr/Renode, peripherals, MCU↔analog co-simulation, firmware build/flash/HIL, protocols and safety hooks.</p>
-        </article>
-        <article class="card">
-          <h3><span class="roadmap-status status-planned">Planned</span> Agent-native</h3>
-          <p>MCP server, headless CLI, create/edit tools, simulation tools, 3D + MCU tools, agent test harness, docs/examples and plugins.</p>
+          <h3><span class="roadmap-status status-planned">Planned</span> 3D + microcontrollers</h3>
+          <p>wgpu viewport, PCB layout, DRC, parametric enclosures, STEP/STL/3MF export, MCU backends, peripherals, firmware/HIL and co-simulation.</p>
         </article>
       </div>
       <p class="section-lede roadmap-links">
@@ -173,17 +185,18 @@
 
     <section id="faq" class="section alt">
       <h2>Frequently asked</h2>
-      <details><summary>What is Neocicu?</summary><p>An early open-source Rust project working toward an electronics-design environment; it is not yet a finished application.</p></details>
-      <details><summary>Is it really realistic?</summary><p>A solver and simulation workflow are roadmap goals and are not currently available.</p></details>
-      <details><summary>What about microcontrollers?</summary><p>Microcontroller support is planned and is not currently available.</p></details>
-      <details><summary>How do AI agents use it?</summary><p>MCP integration is planned; no server is currently available.</p></details>
-      <details><summary>Which platforms?</summary><p>Linux, Windows, macOS (Apple Silicon + Intel). Pure Rust single binary.</p></details>
+      <details><summary>What is Neocicu?</summary><p>An early open-source Rust preview working toward an electronics-design environment; it is not yet a finished application.</p></details>
+      <details><summary>Does simulation work?</summary><p>Linear DC does: MNA with sparse LU, checked against analytic fixtures and property tests. Nonlinear, transient, AC and mixed-signal are roadmap items.</p></details>
+      <details><summary>Can I design a schematic today?</summary><p>Not yet. The desktop shell, model and persistence are available; the canvas and ERC editor are planned.</p></details>
+      <details><summary>How do AI agents use it?</summary><p>The MCP binary and history handlers exist, but tools and stdio/HTTP transport are planned. No working agent workflow is claimed today.</p></details>
+      <details><summary>Which platforms?</summary><p>CI builds Linux, Windows and macOS (Apple Silicon + Intel). Releases publish portable archives and checksums; installers are not available yet.</p></details>
+      <details><summary>Are builds signed?</summary><p>No. Signing, notarization and auto-update are separate roadmap tasks (T-802/T-803).</p></details>
       <details><summary>License?</summary><p>MIT. Free. Bring your own everything.</p></details>
-      <details><summary>How is it built?</summary><p>Pure Rust workspace; egui + wgpu; CI builds + signs cross-platform releases.</p></details>
+      <details><summary>How is it built?</summary><p>Pure Rust workspace; egui/eframe shell; CI builds, checksums and SBOM. Installers and signing are planned.</p></details>
     </section>
 
     <section class="cta">
-      <h2>Start designing hardware with agents.</h2>
+      <h2>Follow an open electronics design stack.</h2>
       <p>Free, open source, cross-platform. No license server. Your data stays local.</p>
       <div class="cta-row">
         <a class="btn btn-primary btn-lg" href="https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md">View project status</a>
@@ -206,7 +219,7 @@
       <a href="https://github.com/vhPedroGitHub/neocicu" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/vhPedroGitHub/neocicu/releases" target="_blank" rel="noopener">Downloads</a>
     </nav>
-    <p class="muted">MIT © 2026 Neocicu contributors. Pure Rust. Simulation, 3D and MCP are roadmap goals.</p>
+    <p class="muted">MIT © 2026 Neocicu contributors. Pure Rust. Linear DC and the shell work; 3D, MCU and MCP tools remain roadmap goals.</p>
   </footer>
 
   <script src="app.js" defer></script>

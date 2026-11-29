@@ -51,7 +51,7 @@
     "golden_same_version": {
       "voltage_abs": 1e-9,
       "current_abs": 1e-12,
-      "comment": "re-running the same solver version on the same netlist with identical settings should match a stored golden to formatting precision; tighter than analytic_vs_numeric"
+      "comment": "re-running the same solver version on the same netlist with identical settings should match a stored golden to formatting precision; same numeric tolerances as analytic_vs_numeric, but this category detects regressions, not correctness"
     },
     "vs_ngspice": {
       "voltage_abs": 1e-6,
