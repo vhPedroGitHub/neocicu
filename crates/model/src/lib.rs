@@ -85,11 +85,20 @@
 //!   the broader component schema independently of connectivity.
 //! - **[`ModelRef`]**, **[`Component::models`]** — which model a pin-bearing
 //!   instance attaches, for later model resolution by consumers.
+//!
+//! # API consumed by T-450 (component library structure)
+//!
+//! [`library`] adds a category taxonomy, case-insensitive metadata search and
+//! a versioned [`library::Bundle`] grouping symbol, footprint, 3D, SPICE and
+//! documentation references. It is structural only: the versioned catalog and
+//! all file/import handling remain in `neocicu_persistence::library`, which
+//! resolves bundles through the same exact-version API used by components.
 
 pub mod component;
 pub mod error;
 pub mod history;
 pub mod kind;
+pub mod library;
 pub mod netlist;
 pub mod parameter;
 pub mod pin;

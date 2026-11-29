@@ -42,3 +42,22 @@ The catalog holds source assets in memory. The caller chooses which sources
 to open and how to store and reload its version selections. Import and
 resolution do not execute SPICE text, load vendor paths, or fetch libraries.
 Use sources whose license permits the intended use.
+
+## Component bundles and browsing
+
+`neocicu_model::library` defines the structure used to browse components. A
+`Bundle` carries a stable id, display name, coarse `Category`, exact release
+label, search metadata, and references to a symbol, footprint, 3D resources,
+SPICE models, and documentation. Artifacts may be absent; the bundle stores
+only references, never asset bodies or device parameters. `ComponentLibrary`
+keys bundles by id and offers category counts, category listings and a
+case-insensitive token search over metadata and reference names. Search terms
+are matched as substrings and must all be present; an empty query returns all
+bundles in id order.
+
+`Catalog::resolve_bundle` resolves a bundle through the same `Catalog::resolve`
+rules used by component references. It pins every lookup to the bundle's
+version label, applies project/global shadowing, and fails as a whole if any
+present reference is missing or ambiguous. Documentation is stored as inert
+text in `Asset::Documentation` and selected with `Selection::documentation`.
+No document path is opened or fetched by the library layer.

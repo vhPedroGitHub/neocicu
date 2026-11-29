@@ -9,7 +9,8 @@ pub use spice::import_spice;
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::io::Read;
 
-use neocicu_model::{FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef};
+use neocicu_model::library::{Bundle, DocumentationRef};
+use neocicu_model::{FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef, ValidationError};
 use thiserror::Error;
 
 /// Maximum size of one imported text file, in bytes.
@@ -27,6 +28,7 @@ pub enum AssetKind {
     Footprint,
     Model3d,
     Spice,
+    Documentation,
 }
 
 /// Stored source data. Neither registration nor resolution executes content.
@@ -34,8 +36,14 @@ pub enum AssetKind {
 pub enum Asset {
     KicadSymbol(String),
     KicadFootprint(String),
-    Model3d { format: String, contents: Vec<u8> },
+    Model3d {
+        format: String,
+        contents: Vec<u8>,
+    },
     Spice(String),
+    /// Inert documentation text (for example a datasheet excerpt). The
+    /// catalog stores text only; it does not fetch or open document paths.
+    Documentation(String),
 }
 
 impl Asset {
@@ -45,6 +53,7 @@ impl Asset {
             Self::KicadFootprint(_) => AssetKind::Footprint,
             Self::Model3d { .. } => AssetKind::Model3d,
             Self::Spice(_) => AssetKind::Spice,
+            Self::Documentation(_) => AssetKind::Documentation,
         }
     }
 }
@@ -116,6 +125,16 @@ impl<'a> Selection<'a> {
             version,
         })
     }
+
+    /// Select the documentation named by a component's [`DocumentationRef`].
+    pub fn documentation(reference: &'a DocumentationRef, version: Option<&'a str>) -> Self {
+        Self {
+            kind: AssetKind::Documentation,
+            name: reference.name.as_str(),
+            namespace: reference.library.as_deref(),
+            version,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +143,20 @@ pub struct Resolved<'a> {
     pub namespace: &'a str,
     pub version: &'a str,
     pub asset: &'a Asset,
+}
+
+/// Every artifact referenced by a [`Bundle`], resolved at one release.
+///
+/// Optional bundle fields produce empty results here. Every present field was
+/// found with the bundle's exact version label; resolution fails as a whole if
+/// any reference is missing or ambiguous.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedBundle<'a> {
+    pub symbol: Option<Resolved<'a>>,
+    pub footprint: Option<Resolved<'a>>,
+    pub resources_3d: Vec<Resolved<'a>>,
+    pub spice: Vec<Resolved<'a>>,
+    pub documentation: Vec<Resolved<'a>>,
 }
 
 #[derive(Debug, Error)]
@@ -136,6 +169,8 @@ pub enum Error {
     TooLarge,
     #[error("invalid library: {0}")]
     Invalid(String),
+    #[error("invalid component bundle: {0}")]
+    InvalidBundle(#[from] ValidationError),
     #[error("duplicate library asset: {0}")]
     Duplicate(String),
     #[error("library asset was not found: {0}")]
@@ -214,6 +249,51 @@ impl Catalog {
             }
         }
         Err(Error::Missing(selection.name.into()))
+    }
+
+    /// Resolve all artifacts named by a component bundle.
+    ///
+    /// The bundle's `version` is passed as an exact version to every lookup,
+    /// reusing [`Catalog::resolve`] so project shadowing and ambiguity rules
+    /// stay identical. Validation runs first: a bundle with a blank release or
+    /// a non-SPICE model entry cannot be partially resolved.
+    ///
+    /// # Errors
+    /// [`Error::InvalidBundle`] for a structurally invalid bundle, or the
+    /// underlying [`enum@Error`] from the first missing/ambiguous asset.
+    pub fn resolve_bundle<'a>(&'a self, bundle: &'a Bundle) -> Result<ResolvedBundle<'a>, Error> {
+        bundle.validate()?;
+        let version = Some(bundle.version.as_str());
+        let symbol = match &bundle.symbol {
+            Some(reference) => Some(self.resolve(Selection::symbol(reference, version))?),
+            None => None,
+        };
+        let footprint = match &bundle.footprint {
+            Some(reference) => Some(self.resolve(Selection::footprint(reference, version))?),
+            None => None,
+        };
+        let resources_3d = bundle
+            .resources_3d
+            .iter()
+            .map(|reference| self.resolve(Selection::model_3d(reference, version)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let spice = bundle
+            .spice
+            .iter()
+            .map(|reference| self.resolve(Selection::spice_model(reference, version)?))
+            .collect::<Result<Vec<_>, _>>()?;
+        let documentation = bundle
+            .documentation
+            .iter()
+            .map(|reference| self.resolve(Selection::documentation(reference, version)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ResolvedBundle {
+            symbol,
+            footprint,
+            resources_3d,
+            spice,
+            documentation,
+        })
     }
 }
 
