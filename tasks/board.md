@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 16
-- ⬜ todo: 61
+- ✅ done: 17
+- ⬜ todo: 60
 
 ## By phase
 
