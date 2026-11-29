@@ -2258,6 +2258,35 @@ mod tests {
     }
 
     #[test]
+    fn spatial_index_rebuilds_only_after_scene_changes() {
+        let (history, id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut app = CanvasHarness::new(Some(history), Canvas::new());
+
+        app.idle();
+        assert_eq!(app.canvas.perf.index_rebuilds, 1);
+        app.idle();
+        assert_eq!(
+            app.canvas.perf.index_rebuilds, 1,
+            "a stable scene must reuse its spatial index"
+        );
+
+        app.history
+            .as_mut()
+            .unwrap()
+            .execute_canvas(vec![], |scene| {
+                scene.set_position(id, Point::new(75.0, 50.0));
+            })
+            .unwrap();
+        app.idle();
+        assert_eq!(
+            app.canvas.perf.index_rebuilds, 2,
+            "a scene version change must invalidate the spatial index"
+        );
+        app.idle();
+        assert_eq!(app.canvas.perf.index_rebuilds, 2);
+    }
+
+    #[test]
     fn a2_ghost_equals_commit_through_painter_path() {
         // non-grid-aligned origin + off-grid drag; ghost (move_drag_preview)
         // and commit (ops::move_selection) must agree; painter uses saved origins.

@@ -18,6 +18,13 @@ cargo run --release -p neocicu-app --example schematic_bench -- \
 ```
 
 Benchmark timing is start-to-start `Bench::ui` wall time, not display scanout.
+The primary JSON is schema version 2 and includes seed/workload/phase semantics,
+package version, optional `NEOCICU_GIT_HASH`, OS/architecture, logical window
+size, pixels-per-point, adapter/backend, summary statistics, and ordered raw
+millisecond samples for aggregate and each phase. CPU model is explicitly
+reported as unknown when not collected. Set `NEOCICU_GIT_HASH=$(git rev-parse
+HEAD)` on the `cargo run` command to record the source revision. Raw samples
+allow independent analysis without treating callback timing as presentation.
 The full-shell CPU sample times the `Shell::draw` call; workspace CPU is
 instrumented around `render_workspace`. Each report includes phases, p95/p99,
 number of intervals strictly above 16.667 ms, window logical size,

@@ -257,6 +257,40 @@ fn stats(samples: &[f32]) -> serde_json_shim::Stats {
     }
 }
 
+fn raw_samples(samples: &[f32]) -> String {
+    let values = samples
+        .iter()
+        .map(|sample| format!("{sample:.4}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{values}]")
+}
+
+fn json_string(value: &str) -> String {
+    format!(
+        "\"{}\"",
+        value
+            .chars()
+            .flat_map(char::escape_default)
+            .collect::<String>()
+    )
+}
+
+fn host_cpu() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(info) = std::fs::read_to_string("/proc/cpuinfo") {
+            if let Some(model) = info.lines().find_map(|line| {
+                line.strip_prefix("model name\t: ")
+                    .or_else(|| line.strip_prefix("Hardware\t: "))
+            }) {
+                return model.to_string();
+            }
+        }
+    }
+    "unknown (not collected)".to_string()
+}
+
 /// Tiny local JSON emitter (no extra dep needed in example).
 mod serde_json_shim {
     #[derive(Debug)]
@@ -407,19 +441,28 @@ impl eframe::App for Bench {
         if self.phase == Phase::Done && !self.reported {
             self.reported = true;
             let report = format!(
-                "{{\"mode\":\"{}\",\"components\":{},\"frames_per_phase\":{},\"warmup\":{},\"seed\":{},\"window\":\"1280x800 logical\",\"refresh_target_hz\":60,\"pixels_per_point\":{:.3},\"backend\":\"eframe/wgpu (native)\",\"gpu\":\"{}\",\"phase\":\"{}\",\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{},\"target_frame_ms\":16.667,\"notes\":\"frame_ms is between Bench::ui starts; no scanout/GPU timestamp claim; cpu JSON separates render_workspace, full Shell::draw and callback\"}}",
-                if self.compositor_control { "compositor-control" } else if self.shell.is_some() { "full-shell" } else { "workspace" },
-                self.components,
-                self.frames_per_phase,
-                self.warmup,
-                self.seed,
-                ui.ctx().pixels_per_point(),
-                self.adapter.clone().unwrap_or_else(|| "unknown".into()),
-                self.phase.label(),
-                stats(&self.samples).to_frame_json(),
-                stats(&self.pan_samples).to_frame_json(),
-                stats(&self.zoom_samples).to_frame_json(),
-                stats(&self.drag_samples).to_frame_json(),
+                "{{\"schema_version\":2,\"mode\":\"{}\",\"components\":{},\"frames_per_phase\":{},\"warmup\":{},\"seed\":{},\"workload\":\"seeded mixed-component schematic; scripted pan/zoom/drag\",\"phase_semantics\":\"frame_ms is start-to-start Bench::ui interval attributed to preceding rendered phase; warmup excluded\",\"build\":{{\"version\":\"{}\",\"git_hash\":{} }},\"host\":{{\"os\":\"{}\",\"arch\":\"{}\",\"cpu\":{}}},\"window\":{{\"logical\":\"1280x800\",\"pixels_per_point\":{:.3}}},\"refresh_target_hz\":60,\"backend\":\"eframe/wgpu (native)\",\"gpu\":{},\"phase\":\"{}\",\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{},\"raw_samples_ms\":{{\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{}}},\"target_frame_ms\":16.667,\"notes\":\"No scanout/GPU timestamp claim; cpu JSON separates render_workspace, full Shell::draw and callback\"}}",
+                 if self.compositor_control { "compositor-control" } else if self.shell.is_some() { "full-shell" } else { "workspace" },
+                 self.components,
+                 self.frames_per_phase,
+                 self.warmup,
+                 self.seed,
+                 env!("CARGO_PKG_VERSION"),
+                 option_env!("NEOCICU_GIT_HASH").map(|hash| format!("\"{hash}\"")).unwrap_or_else(|| "null".to_string()),
+                 std::env::consts::OS,
+                 std::env::consts::ARCH,
+                 json_string(&host_cpu()),
+                 ui.ctx().pixels_per_point(),
+                 json_string(self.adapter.as_deref().unwrap_or("unknown")),
+                 self.phase.label(),
+                 stats(&self.samples).to_frame_json(),
+                 stats(&self.pan_samples).to_frame_json(),
+                 stats(&self.zoom_samples).to_frame_json(),
+                 stats(&self.drag_samples).to_frame_json(),
+                 raw_samples(&self.samples),
+                 raw_samples(&self.pan_samples),
+                 raw_samples(&self.zoom_samples),
+                 raw_samples(&self.drag_samples),
             );
             // split CPU render vs frame-interval (compositor pacing + GPU + present)
             println!("{report}");
@@ -536,6 +579,12 @@ mod tests {
         assert_eq!(bench.zoom_samples, vec![17.0]);
         assert_eq!(bench.cpu_pan, vec![4.0]);
         assert_eq!(bench.cpu_all, vec![4.0]);
+    }
+
+    #[test]
+    fn raw_sample_output_is_machine_readable_and_preserves_order() {
+        assert_eq!(raw_samples(&[1.25, 2.5]), "[1.2500,2.5000]");
+        assert_eq!(raw_samples(&[]), "[]");
     }
 }
 
