@@ -4,8 +4,7 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 21
-- 🟦 in_progress: 1
+- ✅ done: 22
 - ⬜ todo: 55
 
 ## By phase
@@ -20,7 +19,7 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-006** GitHub Pages deploy for landing — _ci_ `P1` (deps: T-005)
 - ✅ done **T-007** Public repo + README + CONTRIBUTING + CoC + SECURITY — _docs_ `P0` (deps: T-001)
 - ✅ done **T-008** rustfmt + clippy config + MSRV — _ci_ `P1` (deps: T-001)
-- 🟦 in_progress **T-009** Testing infrastructure — _qa_ `P1` (deps: T-001)
+- ✅ done **T-009** Testing infrastructure — _qa_ `P1` (deps: T-001)
 - ✅ done **T-010** Observability + versioning + semver — _ci_ `P2` (deps: T-001)
 
 ### Phase 1 — Core model & persistence
