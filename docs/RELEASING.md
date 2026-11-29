@@ -26,8 +26,8 @@ automatically require changing the others. Record user-visible changes in the
 changelog and document compatibility or migration implications.
 
 `CHANGELOG.md` records the published **0.1.0 scaffold**, **0.1.1 supply-chain
-hardening** and **0.1.2 library resolution** releases. Keep an `[Unreleased]`
-section for unreleased work and follow
+hardening**, **0.1.2 library resolution** and **0.1.3 workspace variants**
+releases. Keep an `[Unreleased]` section for unreleased work and follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); only move entries
 into a dated version section when preparing that release.
 
