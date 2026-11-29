@@ -1,0 +1,15 @@
+T-302 D1 diode clamp
+.temp 27
+.options plotwinsize=0 numdgt=15 nopage
+V1 supply 0 DC 5
+R1 supply out 1k
+D1 out 0 DCLAMP
+.model DCLAMP D(IS=1e-14 N=1 RS=0 CJO=0 TT=0)
+.op
+.control
+set noaskquit
+run
+print v(out) i(V1) @D1[id]
+quit
+.endc
+.end

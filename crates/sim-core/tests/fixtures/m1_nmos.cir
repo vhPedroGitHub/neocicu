@@ -1,0 +1,16 @@
+T-302 M1 NMOS Level 1 no body effect (body tied to source)
+.temp 27
+.options plotwinsize=0 numdgt=15 nopage gmin=0
+VDD dd 0 DC 5
+RG dd g 1meg
+RD dd d 10k
+M1 d g 0 0 NM1 W=100u L=10u
+.model NM1 NMOS(LEVEL=1 VTO=1 KP=2e-5 LAMBDA=0 GAMMA=0)
+.op
+.control
+set noaskquit
+run
+print v(d) v(g) i(VDD)
+quit
+.endc
+.end

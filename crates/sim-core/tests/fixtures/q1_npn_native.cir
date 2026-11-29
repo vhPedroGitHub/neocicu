@@ -1,0 +1,16 @@
+T-302 Q1 NPN native attempt (Gummel-Poon neutralized toward Ebers-Moll)
+.temp 27
+.options plotwinsize=0 numdgt=15 nopage gmin=0
+VCC vcc 0 DC 5
+RC vcc c 1k
+RB vcc b 100k
+Q1 c b 0 QNEM
+.model QNEM NPN(IS=1e-16 BF=100 BR=1 NF=1 NR=1 VAF=1e12 VAR=1e12 RB=0 RC=0 RE=0 IRB=0 CJE=0 CJC=0 TF=0 TR=0)
+.op
+.control
+set noaskquit
+run
+print v(c) v(b) i(VCC)
+quit
+.endc
+.end
