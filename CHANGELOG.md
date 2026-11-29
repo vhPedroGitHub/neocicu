@@ -7,6 +7,19 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-29
+
+### Added
+- Stable component categories, case-insensitive deterministic search and a
+  versioned `Bundle` grouping symbol, footprint, 3D, SPICE and documentation (T-450).
+- `ComponentLibrary` counts/lists by category and persistence `resolve_bundle`,
+  which reuses `Catalog::resolve` and pins bundle versions atomically (T-450).
+- `docs/LIBRARIES.md` documents categories, search and bundle resolution.
+
+### Notes
+- Bundles are structural only: no document downloads, SPICE interpretation or
+  invented electrical parameters.
+
 ## [0.1.4] - 2026-11-29
 
 ### Added
