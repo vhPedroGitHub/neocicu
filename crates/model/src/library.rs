@@ -6,8 +6,9 @@
 //! data, or resolves a reference. `neocicu_persistence::library` owns those
 //! concerns and can resolve a [`Bundle`] through its versioned catalog.
 //!
-//! No numeric device parameters or datasheet values live here. A bundle only
-//! names artifacts that other crates interpret.
+//! No numeric device parameters or datasheet values live here. A bundle names
+//! artifacts that other crates interpret. Its optional [`crate::source::SourceSpec`]
+//! carries caller-supplied waveform descriptors, but evaluates none of them.
 
 use std::collections::{btree_map::Entry, BTreeMap};
 
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::error::ValidationError;
+use crate::source::SourceSpec;
 use crate::{ComponentKind, FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef};
 
 /// Coarse categories used to browse the component library.
@@ -144,7 +146,9 @@ impl DocumentationRef {
 /// Asset fields are optional because a real component may not have every
 /// artifact. When present, each reference names an asset in the persistence
 /// catalog; [`Bundle::version`] is the exact release label used to resolve all
-/// of them. The bundle stores no asset bodies and no electrical parameters.
+/// of them. The bundle stores no asset bodies and no device parameters; an
+/// optional source description records waveform shape and file provenance
+/// without evaluating or simulating it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
     /// Stable bundle identifier, unique within a [`ComponentLibrary`].
@@ -160,6 +164,9 @@ pub struct Bundle {
     /// Short human-readable description.
     #[serde(default)]
     pub description: String,
+    /// Optional structural source / stimulus description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceSpec>,
     /// Additional search terms.
     #[serde(default)]
     pub keywords: Vec<String>,
@@ -194,6 +201,7 @@ impl Bundle {
             category,
             version: version.into(),
             description: String::new(),
+            source: None,
             keywords: Vec::new(),
             symbol: None,
             footprint: None,
@@ -206,6 +214,12 @@ impl Bundle {
     /// Builder: set the description.
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
+        self
+    }
+
+    /// Builder: attach a structural source / stimulus description.
+    pub fn with_source(mut self, source: SourceSpec) -> Self {
+        self.source = Some(source);
         self
     }
 
@@ -253,9 +267,10 @@ impl Bundle {
 
     /// Lowercased text matched by [`Bundle::matches`].
     ///
-    /// Includes metadata and reference names, never asset contents. The exact
-    /// release label, reference libraries and 3D format hints are included so
-    /// users can search by the namespace, release or format they already know.
+    /// Includes metadata, reference names and source descriptor terms, never
+    /// asset contents. The exact release label, reference libraries, 3D format
+    /// hints, waveform kind and file provenance are included so users can
+    /// search by the namespace, release or format they already know.
     pub fn search_text(&self) -> String {
         let mut parts = vec![
             self.id.clone(),
@@ -264,6 +279,9 @@ impl Bundle {
             self.version.clone(),
             self.description.clone(),
         ];
+        if let Some(source) = &self.source {
+            parts.extend(source.search_terms());
+        }
         parts.extend(self.keywords.iter().cloned());
         if let Some(symbol) = &self.symbol {
             push_reference(&mut parts, &symbol.name, symbol.library.as_deref());
@@ -304,8 +322,8 @@ impl Bundle {
     ///
     /// # Errors
     /// Returns the first [`ValidationError`] encountered: blank required
-    /// fields, blank keywords, malformed references, or a non-SPICE entry in
-    /// [`Bundle::spice`].
+    /// fields, blank keywords, malformed references, an invalid source
+    /// descriptor, or a non-SPICE entry in [`Bundle::spice`].
     pub fn validate(&self) -> Result<(), ValidationError> {
         validate_non_empty("id", "bundle", &self.id)?;
         if self.id.chars().any(char::is_whitespace) {
@@ -316,6 +334,9 @@ impl Bundle {
         }
         validate_non_empty("bundle", "name", &self.name)?;
         validate_non_empty("bundle", "version", &self.version)?;
+        if let Some(source) = &self.source {
+            source.validate("source")?;
+        }
         for (index, keyword) in self.keywords.iter().enumerate() {
             if keyword.trim().is_empty() {
                 return Err(ValidationError::EmptyField {
@@ -477,6 +498,24 @@ impl ComponentLibrary {
             .collect()
     }
 
+    /// Bundles carrying a structural source description, ordered by id.
+    pub fn sources(&self) -> Vec<&Bundle> {
+        self.bundles
+            .values()
+            .filter(|bundle| bundle.source.is_some())
+            .collect()
+    }
+
+    /// Source bundles matching a query, ordered by id.
+    ///
+    /// Uses the same term and category rules as [`ComponentLibrary::search`].
+    pub fn search_sources(&self, query: &SearchQuery) -> Vec<&Bundle> {
+        self.bundles
+            .values()
+            .filter(|bundle| bundle.source.is_some() && bundle.matches(query))
+            .collect()
+    }
+
     /// Bundles matching a query, ordered by id.
     pub fn search(&self, query: &SearchQuery) -> Vec<&Bundle> {
         self.bundles
@@ -504,7 +543,11 @@ fn push_reference(parts: &mut Vec<String>, name: &str, library: Option<&str>) {
     }
 }
 
-fn validate_non_empty(prefix: &str, field: &str, value: &str) -> Result<(), ValidationError> {
+pub(crate) fn validate_non_empty(
+    prefix: &str,
+    field: &str,
+    value: &str,
+) -> Result<(), ValidationError> {
     if value.trim().is_empty() {
         return Err(ValidationError::EmptyField {
             field: if prefix.is_empty() {
