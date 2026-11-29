@@ -1,31 +1,37 @@
 # Pruebas de verificación del simulador
 
-Guía de fixtures *golden*, pruebas de propiedades del solver DC y contraste
-opcional con **ngspice**. T-009 sigue **en progreso**: ya hay propiedades y
-fixtures consumidos por Rust; falta consolidar el informe de cobertura en CI.
+Guía de fixtures *golden*, pruebas de propiedades del solver DC, contraste
+opcional con **ngspice** e informe de cobertura local. T-009 ya dispone de
+propiedades, dos goldens DC consumidos por Rust y un informe de cobertura
+*report-only*; la publicación de cobertura como job de CI no está incluida.
 
 ## 1. Objetivo y alcance
 
 - Fixtures reproducibles + esta guía. **Ninguna prueba ficticia**: no hay test
   que compare un valor consigo mismo ni que pase siempre.
-- El solver DC de `crates/sim-core` consume la referencia analítica del divisor
-  (`linear_dc.rs`) y `dc_properties.rs` comprueba 128 redes deterministas
-  serie/paralelo: solución analítica, Kirchhoff, permutaciones de ID, signos y
-  escalado. Los fixtures RC se contrastan con ngspice real mediante
-  `tests/verify_ngspice.py`.
-- La cobertura de código todavía no se publica como artefacto de CI; por eso
-  T-009 permanece `in_progress`. No se afirma una cobertura medida.
-- Quedan pendientes cobertura automatizada, más fixtures (AC, DC sweep, noise,
-  `.model`/`.subckt`, Monte-Carlo) y contraste ngspice automatizado en CI.
+- El solver DC de `crates/sim-core` consume las referencias analíticas del
+  divisor y del circuito Norton (`linear_dc.rs`, ambos backends en el segundo),
+  y `dc_properties.rs` comprueba 128 redes deterministas serie/paralelo:
+  solución analítica, Kirchhoff, permutaciones de ID, signos y escalado. Los
+  fixtures RC se contrastan con ngspice real mediante `tests/verify_ngspice.py`.
+- `scripts/coverage.sh` genera un informe de cobertura local (texto, LCOV y
+  HTML) con las herramientas LLVM del toolchain fijado, sin dependencias Cargo
+  nuevas ni red. No hay umbral de cobertura ni job de CI; la medición local se
+  documenta en §11 y no se presenta como gate.
+- Quedan pendientes la publicación del informe en CI, más fixtures (AC, DC
+  sweep, noise, `.model`/`.subckt`, Monte-Carlo) y el contraste ngspice
+  automatizado en CI.
 
 ## 2. Dónde viven las cosas
 
 - `tests/fixtures/<nombre>/` — datos puros: netlists SPICE `.cir` + referencias
   `expected.json` / `expected.csv`. Sin `.rs`; la raíz del workspace no tiene
-  `[package]`, así que cargo ignora este directorio. Nada aquí se compila.
+  `[package]`, así que cargo ignora este directorio. Los tests Rust leen los
+  JSON con `include_str!` desde `crates/sim-core/tests/`.
 - Referencias **analíticas** para elementos ideales; verificadas
-  independientemente con aritmética en coma flotante (doble precisión). El
-  verificador opcional siguiente permite contrastarlas con ngspice instalado.
+  independientemente con aritmética en coma flotante (doble precisión), nunca
+  regeneradas desde la salida del solver. El verificador opcional siguiente
+  permite contrastarlas con ngspice instalado.
 
 ## 3. Fixtures incluidos
 
@@ -38,6 +44,24 @@ fixtures consumidos por Rust; falta consolidar el informe de cobertura en CI.
   - `V(out) = V1 · R2 / (R1 + R2) = 10 · 3000 / 4000 = 7.5 V`
   - `I(R1) = I(R2) = V1 / (R1 + R2) = 2.5 mA`
   - potencia total `P = V1² / (R1 + R2) = 25 mW`
+
+### `tests/fixtures/norton/` — fuente Norton con carga resistiva (DC, `.op`)
+
+- Netlist `norton.cir`: `I1` **3 mA** desde el nodo `0` hacia el nodo `a`
+  (convención SPICE: corriente del primer nodo al segundo), `R1` **2 kΩ**
+  (`a`→`b`), `R2` **4 kΩ** (`a`→`0`), `R3` **6 kΩ** (`b`→`0`). Análisis
+  `.op`, sin parásitos.
+- Referencia `expected.json` obtenida por análisis nodal independiente:
+  - `V(b) = V(a) · R3 / (R1 + R3)`; `V(a) = I1 / (1/R2 + 1/(R1 + R3))`.
+  - `V(a) = 8 V`, `V(b) = 6 V`.
+  - `I(R1) = 1 mA` (`a`→`b`), `I(R2) = 2 mA` (`a`→`0`),
+    `I(R3) = 1 mA` (`b`→`0`), rama de `I1` = `+3 mA` (`0`→`a`).
+  - potencia disipada total `P = I1² · R2 · (R1 + R3) / (R1 + R2 + R3)
+    = 24 mW`, igual a `V(a) · I_source`; se compara con tolerancia propia en
+    vatios (`power_abs=1e-9 W`), no con la de tensión (§6).
+- `linear_dc.rs` consume este fixture con los backends `Sparse` y `Dense` y
+  comprueba tensiones, corrientes, KCL en ambos nodos, KVL en los dos bucles,
+  potencia y residuales. El JSON no se genera desde el solver.
 
 ### `tests/fixtures/rc/` — circuito RC serie (transitorio, `.tran`)
 
@@ -95,9 +119,13 @@ Cuatro niveles distintos; no mezclar:
 
 1. **`analytic_vs_numeric`** — referencia analítica exacta vs solver numérico.
    - El error sale solo de la solución numérica.
-   - **DC `.op`:** red 2×2 lineal; sistema lineal resuelto exacto salvo
-     redondeo `f64` (~1e-12) y tolerancia de convergencia. Divisor propuesto:
+   - **DC `.op`:** sistema lineal pequeño (2 incógnitas en divisor, 3 en
+     Norton), resuelto salvo redondeo `f64` (~1e-12) y tolerancia de
+     convergencia. Divisor/Norton propuesto:
      `tol_abs(V)=1e-9, tol_rel=1e-9; tol_abs(I)=1e-12, tol_rel=1e-9`.
+     Norton declara además `power_abs(W)=1e-9, power_rel=1e-9` para
+     `P_total`; la potencia se compara con esa tolerancia en vatios, **no**
+     con la tolerancia de tensión.
    - **Transitorio RC:** error = **discretización temporal + convergencia**.
      Discretización `O(tmax)` en el peor caso; se reduce bajando `tmax`. La
      exponencial es suave y se muestrea con paso `10 µs` y `τ=1 ms`. Propuesto:
@@ -142,9 +170,14 @@ sin validarla independientemente.
    corrección ⇒ combinar con referencia analítica + contraste ngspice.
 5. **Con solver:** tests Rust en `crates/sim-core/tests/` leen
    `tests/fixtures/…`, ejecutan el solver y comparan con tolerancia;
-   `cargo test`. `dc_properties.rs` añade una familia determinista con semilla
-   fija. Determinismo obligatorio.
-6. **Verificación completa** (AGENTS.md):
+   `cargo test`. `linear_dc.rs` consume `divider` y `norton`;
+   `dc_properties.rs` añade una familia determinista con semilla fija.
+   Determinismo obligatorio.
+6. **Cobertura:** `scripts/coverage.sh` (§11) ejecuta la misma batería con
+   instrumentación LLVM y escribe texto, LCOV y HTML en un subdirectorio
+   único `target/coverage/run-*/`. Es un informe local; no fija umbral y no
+   modifica `cargo test --workspace`.
+7. **Verificación completa** (AGENTS.md):
 
    ```sh
    cargo fmt --all --check
@@ -173,8 +206,10 @@ control para `wrdata` y ejecuta ngspice en batch con timeout de 30 s. No modific
 los fixtures. Compara tensiones y corrientes del divisor con `expected.json`
 y las muestras RC con `expected.csv`, aplicando `vs_ngspice` de cada JSON.
 La corriente de la fuente se invierte para expresar corriente suministrada;
-la corriente de R2 se deriva de V(out) y R2. La potencia no se compara (no
-hay tolerancia de potencia). El transitorio se interpola linealmente sin
+la corriente de R2 se deriva de V(out) y R2. El verificador Python no compara
+potencia: los fixtures que contrasta (divisor y RC) no declaran tolerancia de
+potencia; Norton sí la declara y se comprueba en el test Rust (§6). El
+transitorio se interpola linealmente sin
 extrapolar. Si existe una muestra exacta `t=0`, se compara con el CSV. Si no,
 se informa explícitamente de su ausencia y se comprueba la primera muestra
 real, que debe estar en `0 < t <= rise_time` (10 µs), contra la respuesta
@@ -203,11 +238,61 @@ son propuestas y una discrepancia requiere investigación, no regeneración cieg
 ## 10. Estado verificado de T-009
 
 - Analíticos verificados independientemente del simulador: divisor `V(out)`
-  `=7.5`, `I=2.5 mA`, `P=25 mW`; RC con las fórmulas por tramos de §3 y
-  precisión decimal de 40 dígitos. Las pruebas verifican continuidad y CSV.
-- `cargo test --workspace` incluye `linear_dc.rs`, `sparse_dc.rs` y
-  `dc_properties.rs`; el verificador Python tiene seis pruebas sin ngspice.
+  `=7.5`, `I=2.5 mA`, `P=25 mW`; Norton `V(a)=8 V`, `V(b)=6 V`,
+  `I(R1)=I(R3)=1 mA`, `I(R2)=2 mA`, `P=24 mW`; RC con las fórmulas por tramos
+  de §3 y precisión decimal de 40 dígitos. Las pruebas verifican continuidad
+  y CSV, y los goldens DC se comprueban con KCL/KVL y residuales.
+- `cargo test --workspace` incluye `linear_dc.rs` (divisor + Norton, con
+  `Sparse` y `Dense`), `sparse_dc.rs` y `dc_properties.rs` (128 casos con
+  semilla fija); el verificador Python tiene seis pruebas sin ngspice.
 - Contraste real: ngspice 47 supera el verificador completo con tolerancias
   sin relajar; el resultado exacto y la versión quedan registrados en §8.
-- Un informe de cobertura automatizado aún no está integrado: T-009 sigue
-  abierta. La disponibilidad de ngspice depende del entorno de ejecución (§8).
+- Informe de cobertura generado localmente con `scripts/coverage.sh` (§11);
+  no hay job de cobertura en CI ni umbral. La disponibilidad de ngspice
+  depende del entorno de ejecución (§8).
+
+## 11. Informe de cobertura (report-only)
+
+Preparación única, ligada al toolchain del repo (`rust-toolchain.toml`):
+
+```sh
+rustup component add llvm-tools-preview
+```
+
+Generación (sin red; el script usa `cargo test --offline --workspace
+--all-features` con `-C instrument-coverage` y las herramientas LLVM del propio
+`rustc`):
+
+```sh
+scripts/coverage.sh
+```
+
+Salidas en `target/coverage/run-XXXXXXXX/` (ignorado por git): `report.txt`
+(tabla llvm-cov), `lcov.info`, `html/index.html`, `test.log`, los binarios y los
+profiles de esa ejecución. Cada invocación crea su directorio con `mktemp` y
+usa un `CARGO_TARGET_DIR` exclusivo: **no se elimina ni se sobrescribe nada
+preexistente**. `NEOCICU_COVERAGE_DIR` solo puede nombrar un directorio no
+symlink dentro del repositorio (ni la raíz, ni `$HOME`, ni `.git`); cualquier
+valor inseguro se rechaza antes de crear nada. Los perfiles de compilación se
+escriben en `profiles-compile/` y no se fusionan; solo se agregan los de
+ejecución en `profiles-runtime/`. El informe excluye dependencias y `std`,
+incluye también los archivos `crates/*/tests/*.rs` y los `main.rs` sin prueba
+de su función `main` aparecen al 0 %. Ningún fixture se borra ni se reescribe.
+
+Medición local de T-009 (2026-11-29, `rustc 1.97.0`, `llvm-cov
+22.1.6-rust-1.97.0-stable`, rama `feature/t-009-testing-infra`, todos los tests
+en verde): **92,61 % de regiones** (11520/12439 cubiertas), **91,82 % de
+funciones** (584/636 ejecutadas) y **93,75 % de líneas** (6528/6963 cubiertas)
+en el total del workspace. Para `sim-core/src` el informe muestra 482/489
+líneas cubiertas (98,57 %). llvm-cov emitió además `warning: 3 functions have
+mismatched data`; con `--dump` se identificaron tres `hash-mismatch` con hash
+`0x0` en símbolos de la dependencia `tracing_core` (`LevelFilter::current` dos
+veces y una comparación `le` entre `Level` y `LevelFilter`), excluidos del
+informe por el filtro de rutas; no aparece ninguna función de `crates/`.
+llvm-cov no puede
+atribuir los contadores de esas funciones, por lo que estas cifras son una
+medición puntual y no una garantía de cobertura completa. El aviso se conserva,
+sin silenciarlo ni presentarlo como gate. Estas cifras no son un umbral ni una
+medición de CI; pueden cambiar con el código o el toolchain. La integración
+como artefacto de CI requiere aprobación del coordinador y no se realizaron
+cambios en `.github/workflows/`.

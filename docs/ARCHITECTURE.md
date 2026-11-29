@@ -83,7 +83,8 @@ planned (T-801/T-802). MSRV pinned.
 
 ## Testing
 
-Current: unit, integration and seeded DC property tests, analytic fixtures for
-divider and RC, and an optional contrast against real ngspice. A coverage
-report is still pending (T-009). Planned: a broader SPICE corpus, simulation
+Current: unit, integration and seeded DC property tests, analytic DC fixtures
+for divider and Norton plus a RC contrast fixture, an optional contrast against
+real ngspice, and a report-only LLVM coverage script (`scripts/coverage.sh`).
+No coverage job is wired into CI. Planned: a broader SPICE corpus, simulation
 regression and MCP schema tests. See `docs/TESTING.md` and `AGENTS.md`.
