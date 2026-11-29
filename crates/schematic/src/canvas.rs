@@ -2,6 +2,7 @@
 //! screen→world points and renders. Everything here is pure/testable.
 
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 use neocicu_model::ComponentId;
 
@@ -118,6 +119,19 @@ pub struct Canvas {
     /// Last canvas viewport (screen rect); for tests + callers. Runtime-only.
     #[serde(skip, default)]
     pub last_viewport: Option<crate::geom::Rect>,
+    /// Runtime-only diagnostics for isolated benchmark instrumentation.
+    #[serde(skip, default)]
+    pub perf: CanvasPerfCounters,
+}
+
+/// Counters observed by the opt-in full-shell benchmark; no rendering policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CanvasPerfCounters {
+    pub viewport_changes: u64,
+    pub index_rebuilds: u64,
+    pub last_visible_components: usize,
+    pub last_project_rows: usize,
+    pub last_workspace_cpu: Duration,
 }
 
 impl Canvas {

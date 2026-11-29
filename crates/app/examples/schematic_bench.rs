@@ -26,6 +26,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use eframe::egui;
+use neocicu_app::app::Shell;
 use neocicu_app::schematic_canvas::{render_workspace, ActivityLog};
 use neocicu_model::{Component, ComponentKind, Model};
 use neocicu_schematic::{layout::default_pins, Canvas, Drag, Point, SchematicHistory};
@@ -54,6 +55,8 @@ impl Phase {
 struct Bench {
     history: Option<SchematicHistory>,
     canvas: Canvas,
+    shell: Option<Shell>,
+    compositor_control: bool,
     activity: ActivityLog,
     components: usize,
     frames_per_phase: usize,
@@ -70,6 +73,10 @@ struct Bench {
     cpu_zoom: Vec<f32>,
     cpu_drag: Vec<f32>,
     cpu_all: Vec<f32>,
+    cpu_shell_pan: Vec<f32>,
+    cpu_shell_zoom: Vec<f32>,
+    cpu_shell_drag: Vec<f32>,
+    cpu_shell_all: Vec<f32>,
     ui_cpu_pan: Vec<f32>,
     ui_cpu_zoom: Vec<f32>,
     ui_cpu_drag: Vec<f32>,
@@ -84,6 +91,24 @@ struct Bench {
 }
 
 impl Bench {
+    fn canvas_mut(&mut self) -> &mut Canvas {
+        self.shell
+            .as_mut()
+            .map(Shell::benchmark_canvas_mut)
+            .unwrap_or(&mut self.canvas)
+    }
+
+    fn canvas(&self) -> &Canvas {
+        self.shell
+            .as_ref()
+            .map(|shell| {
+                // Shell does not expose production state; benchmark counters
+                // are available through a narrow diagnostic accessor.
+                shell.benchmark_canvas()
+            })
+            .unwrap_or(&self.canvas)
+    }
+
     fn push_sample(&mut self, phase: Phase, ms: f32) {
         // Warmup frames are NOT counted in any reported statistic.
         if matches!(phase, Phase::Warmup | Phase::Done) {
@@ -177,6 +202,31 @@ fn cpu_report(b: &Bench) -> String {
     out.push_str(&format!(",\"ui_pan\":{}", stats(&b.ui_cpu_pan).to_json()));
     out.push_str(&format!(",\"ui_zoom\":{}", stats(&b.ui_cpu_zoom).to_json()));
     out.push_str(&format!(",\"ui_drag\":{}", stats(&b.ui_cpu_drag).to_json()));
+    out.push_str(&format!(
+        ",\"shell_all\":{}",
+        stats(&b.cpu_shell_all).to_json()
+    ));
+    out.push_str(&format!(
+        ",\"shell_pan\":{}",
+        stats(&b.cpu_shell_pan).to_json()
+    ));
+    out.push_str(&format!(
+        ",\"shell_zoom\":{}",
+        stats(&b.cpu_shell_zoom).to_json()
+    ));
+    out.push_str(&format!(
+        ",\"shell_drag\":{}",
+        stats(&b.cpu_shell_drag).to_json()
+    ));
+    let perf = b.canvas().perf;
+    out.push_str(&format!(
+        ",\"viewport_changes\":{},\"index_rebuilds\":{},\"last_visible_components\":{},\"last_project_rows\":{},\"last_workspace_cpu_ms\":{:.4}",
+        perf.viewport_changes,
+        perf.index_rebuilds,
+        perf.last_visible_components,
+        perf.last_project_rows,
+        perf.last_workspace_cpu.as_secs_f32() * 1000.0
+    ));
     out.push('}');
     out
 }
@@ -203,6 +253,7 @@ fn stats(samples: &[f32]) -> serde_json_shim::Stats {
         p99_ms: percentile(&s, 99.0),
         max_ms: s.last().copied().unwrap_or(0.0),
         fps_mean: if mean > 0.0 { 1000.0 / mean } else { 0.0 },
+        samples_slow_count: samples.iter().filter(|&&ms| ms > 16.667).count(),
     }
 }
 
@@ -217,6 +268,7 @@ mod serde_json_shim {
         pub p99_ms: f32,
         pub max_ms: f32,
         pub fps_mean: f32,
+        pub samples_slow_count: usize,
     }
     impl Stats {
         pub fn to_json(&self) -> String {
@@ -224,6 +276,16 @@ mod serde_json_shim {
                 "{{\"n\":{},\"mean_ms\":{:.4},\"p50_ms\":{:.4},\"p95_ms\":{:.4},\"p99_ms\":{:.4},\"max_ms\":{:.4},\"fps_mean\":{:.3}}}",
                 self.n, self.mean_ms, self.p50_ms, self.p95_ms, self.p99_ms, self.max_ms, self.fps_mean
             )
+        }
+
+        pub fn to_frame_json(&self) -> String {
+            let mut json = self.to_json();
+            json.pop();
+            json.push_str(&format!(
+                ",\"slow_frames_gt_16_667_ms\":{}}}",
+                self.samples_slow_count
+            ));
+            json
         }
     }
 }
@@ -284,25 +346,28 @@ impl eframe::App for Bench {
         );
 
         // scripted deterministic gestures
-        match self.phase {
+        let phase = self.phase;
+        let frame_in_phase = self.frame_in_phase;
+        let origin = self.drag_origin;
+        let canvas = self.canvas_mut();
+        match phase {
             Phase::Pan => {
-                let t = self.frame_in_phase as f32;
-                self.canvas
+                let t = frame_in_phase as f32;
+                canvas
                     .camera
                     .pan_by_screen(Point::new(1.5 * (t * 0.1).sin(), 1.0 * (t * 0.07).cos()));
             }
             Phase::Zoom => {
-                let t = self.frame_in_phase as f32;
+                let t = frame_in_phase as f32;
                 let factor = 1.0 + 0.01 * (t * 0.05).sin();
-                self.canvas
+                canvas
                     .camera
                     .zoom_to_cursor(world_center, factor, screen_rect);
             }
             Phase::Drag => {
-                let t = self.frame_in_phase as f32;
+                let t = frame_in_phase as f32;
                 // rubber-band move of first component (ghost only; no commit)
-                let origin = self.drag_origin;
-                self.canvas.drag = Drag::Move {
+                canvas.drag = Drag::Move {
                     start_world: origin,
                     current_world: origin
                         .add(Point::new(3.0 * (t * 0.03).sin(), 3.0 * (t * 0.03).cos())),
@@ -311,13 +376,30 @@ impl eframe::App for Bench {
             }
             _ => {}
         }
+        let _ = canvas;
 
         let render_start = Instant::now();
-        render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity);
+        if self.compositor_control {
+            ui.painter().rect_filled(
+                ui.max_rect(),
+                egui::CornerRadius::ZERO,
+                egui::Color32::from_rgb(20, 22, 26),
+            );
+        } else if let Some(shell) = self.shell.as_mut() {
+            shell.draw(ui);
+        } else {
+            render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity);
+        }
         let cpu_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+        let workspace_cpu_ms = self.canvas().perf.last_workspace_cpu.as_secs_f32() * 1000.0;
         // The scripted gesture and render below use the post-transition phase.
         // Attribute CPU to that phase, not the phase observed at UI entry.
-        self.push_cpu_sample(self.phase, cpu_ms);
+        if !self.compositor_control {
+            self.push_cpu_sample(self.phase, workspace_cpu_ms);
+        }
+        if self.shell.is_some() {
+            self.push_shell_cpu_sample(self.phase, cpu_ms);
+        }
         self.push_ui_cpu_sample(self.phase, ui_start.elapsed().as_secs_f32() * 1000.0);
 
         self.frame_in_phase += 1;
@@ -325,17 +407,19 @@ impl eframe::App for Bench {
         if self.phase == Phase::Done && !self.reported {
             self.reported = true;
             let report = format!(
-                "{{\"components\":{},\"frames_per_phase\":{},\"warmup\":{},\"seed\":{},\"backend\":\"eframe/wgpu (native)\",\"gpu\":\"{}\",\"phase\":\"{}\",\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{},\"target_frame_ms\":16.667,\"notes\":\"render timing only; p95/p99 wall-clock per frame; NOT a headless-as-GPU claim; GPU adapter recorded; see CPU split + pacing\"}}",
+                "{{\"mode\":\"{}\",\"components\":{},\"frames_per_phase\":{},\"warmup\":{},\"seed\":{},\"window\":\"1280x800 logical\",\"refresh_target_hz\":60,\"pixels_per_point\":{:.3},\"backend\":\"eframe/wgpu (native)\",\"gpu\":\"{}\",\"phase\":\"{}\",\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{},\"target_frame_ms\":16.667,\"notes\":\"frame_ms is between Bench::ui starts; no scanout/GPU timestamp claim; cpu JSON separates render_workspace, full Shell::draw and callback\"}}",
+                if self.compositor_control { "compositor-control" } else if self.shell.is_some() { "full-shell" } else { "workspace" },
                 self.components,
                 self.frames_per_phase,
                 self.warmup,
                 self.seed,
+                ui.ctx().pixels_per_point(),
                 self.adapter.clone().unwrap_or_else(|| "unknown".into()),
                 self.phase.label(),
-                stats(&self.samples).to_json(),
-                stats(&self.pan_samples).to_json(),
-                stats(&self.zoom_samples).to_json(),
-                stats(&self.drag_samples).to_json(),
+                stats(&self.samples).to_frame_json(),
+                stats(&self.pan_samples).to_frame_json(),
+                stats(&self.zoom_samples).to_frame_json(),
+                stats(&self.drag_samples).to_frame_json(),
             );
             // split CPU render vs frame-interval (compositor pacing + GPU + present)
             println!("{report}");
@@ -368,6 +452,19 @@ impl Bench {
         self.cpu_all.push(ms);
     }
 
+    fn push_shell_cpu_sample(&mut self, phase: Phase, ms: f32) {
+        if matches!(phase, Phase::Warmup | Phase::Done) {
+            return;
+        }
+        match phase {
+            Phase::Pan => self.cpu_shell_pan.push(ms),
+            Phase::Zoom => self.cpu_shell_zoom.push(ms),
+            Phase::Drag => self.cpu_shell_drag.push(ms),
+            _ => return,
+        }
+        self.cpu_shell_all.push(ms);
+    }
+
     fn push_ui_cpu_sample(&mut self, phase: Phase, ms: f32) {
         if matches!(phase, Phase::Warmup | Phase::Done) {
             return;
@@ -390,6 +487,8 @@ mod tests {
         Bench {
             history: None,
             canvas: Canvas::new(),
+            shell: None,
+            compositor_control: false,
             activity: VecDeque::new(),
             components: 5000,
             frames_per_phase: 600,
@@ -404,6 +503,10 @@ mod tests {
             cpu_zoom: Vec::new(),
             cpu_drag: Vec::new(),
             cpu_all: Vec::new(),
+            cpu_shell_pan: Vec::new(),
+            cpu_shell_zoom: Vec::new(),
+            cpu_shell_drag: Vec::new(),
+            cpu_shell_all: Vec::new(),
             ui_cpu_pan: Vec::new(),
             ui_cpu_zoom: Vec::new(),
             ui_cpu_drag: Vec::new(),
@@ -459,6 +562,9 @@ fn main() -> eframe::Result {
     let warmup = arg_usize(&args, "--warmup", 60);
     let out_path = arg_string(&args, "--out", "schematic_bench.json");
     let seed = arg_usize(&args, "--seed", 0x5EED) as u64;
+    let full_shell = args.iter().any(|arg| arg == "--full-shell");
+    let compositor_control = args.iter().any(|arg| arg == "--compositor-control");
+    let full_shell = full_shell && !compositor_control;
 
     let native_options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
@@ -472,9 +578,17 @@ fn main() -> eframe::Result {
         "schematic_bench",
         native_options,
         Box::new(move |_cc| {
+            let history = (!compositor_control).then(|| representative_sheet(components, seed));
+            let (history, shell) = if full_shell {
+                (None, Some(Shell::for_benchmark(history)))
+            } else {
+                (history, None)
+            };
             Ok(Box::new(Bench {
-                history: Some(representative_sheet(components, seed)),
+                history,
                 canvas: Canvas::new(),
+                shell,
+                compositor_control,
                 activity: VecDeque::new(),
                 components,
                 frames_per_phase,
@@ -489,6 +603,10 @@ fn main() -> eframe::Result {
                 cpu_zoom: Vec::new(),
                 cpu_drag: Vec::new(),
                 cpu_all: Vec::new(),
+                cpu_shell_pan: Vec::new(),
+                cpu_shell_zoom: Vec::new(),
+                cpu_shell_drag: Vec::new(),
+                cpu_shell_all: Vec::new(),
                 ui_cpu_pan: Vec::new(),
                 ui_cpu_zoom: Vec::new(),
                 ui_cpu_drag: Vec::new(),

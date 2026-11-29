@@ -7,6 +7,7 @@
 //! status; inline non-blocking messages.
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 use eframe::egui::{
     self, Color32, Painter, PointerButton, Pos2, Rect as EguiRect, Sense, Stroke, StrokeKind, Ui,
@@ -332,6 +333,17 @@ pub fn render_workspace(
     canvas: &mut Canvas,
     activity: &mut ActivityLog,
 ) {
+    let started = Instant::now();
+    render_workspace_inner(ui, history, canvas, activity);
+    canvas.perf.last_workspace_cpu = started.elapsed();
+}
+
+fn render_workspace_inner(
+    ui: &mut Ui,
+    history: &mut Option<SchematicHistory>,
+    canvas: &mut Canvas,
+    activity: &mut ActivityLog,
+) {
     let palette = Palette::from_ui(ui);
     let sense = Sense::click_and_drag().union(Sense::FOCUSABLE);
     let size = ui.available_size().max(Vec2::splat(1.0));
@@ -373,6 +385,9 @@ pub fn render_workspace(
     });
     let viewport = response.rect;
     let view_rect = rect_from_egui(viewport);
+    if canvas.last_viewport != Some(view_rect) {
+        canvas.perf.viewport_changes += 1;
+    }
     canvas.last_viewport = Some(view_rect);
     painter.rect_filled(viewport, egui::CornerRadius::ZERO, palette.background);
 
@@ -410,6 +425,7 @@ pub fn render_workspace(
         index.rebuild(model, scene);
         canvas.index_cache = Some(index);
         canvas.index_key = version;
+        canvas.perf.index_rebuilds += 1;
     }
     let world_visible = canvas.camera.visible_world_rect(view_rect).expand(16.0);
     let visible_indices = canvas
@@ -417,6 +433,7 @@ pub fn render_workspace(
         .as_ref()
         .map(|index| index.query_rect_indices(world_visible))
         .unwrap_or_default();
+    canvas.perf.last_visible_components = visible_indices.len();
     let detail = canvas.camera.zoom >= LOD_DETAIL_ZOOM;
 
     for component_index in visible_indices {
@@ -1584,6 +1601,7 @@ pub fn render_project(
     canvas: &mut Canvas,
     activity: &mut ActivityLog,
 ) {
+    canvas.perf.last_project_rows = 0;
     ui.heading("Project");
     ui.label("Sheet 1")
         .on_hover_text("Sheet tree placeholder (hierarchy is T-204)");
@@ -1635,20 +1653,27 @@ pub fn render_project(
         }
         Some(h) => {
             ui.label(format!("{} component(s)", h.model().component_count()));
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for c in &h.model().components {
-                    let selected = canvas.selection.contains(&c.id);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!("{}  ({})", c.reference, c.kind.serde_name()),
-                        )
-                        .clicked()
-                    {
-                        canvas.selection.set([c.id.clone()]);
+            let row_height = ui.spacing().interact_size.y;
+            let component_count = h.model().components.len();
+            let rows_built = egui::ScrollArea::vertical()
+                .show_rows(ui, row_height, component_count, |ui, row_range| {
+                    for index in row_range.clone() {
+                        let c = &h.model().components[index];
+                        let selected = canvas.selection.contains(&c.id);
+                        if ui
+                            .selectable_label(
+                                selected,
+                                format!("{}  ({})", c.reference, c.kind.serde_name()),
+                            )
+                            .clicked()
+                        {
+                            canvas.selection.set([c.id.clone()]);
+                        }
                     }
-                }
-            });
+                    row_range.len()
+                })
+                .inner;
+            canvas.perf.last_project_rows = rows_built;
         }
     }
 }
@@ -2121,5 +2146,30 @@ mod tests {
             (ghost.x - committed.x).abs() < 1e-3 && (ghost.y - committed.y).abs() < 1e-3,
             "ghost {ghost:?} == committed {committed:?}"
         );
+    }
+
+    #[test]
+    fn project_panel_builds_only_visible_component_rows() {
+        let mut model = Model::new("large project");
+        for i in 0..5000 {
+            let reference = format!("R{i}");
+            model.add_component(&reference, ComponentKind::Resistor, "1k");
+        }
+        let mut history = Some(SchematicHistory::new(model, 0).unwrap());
+        let mut canvas = Canvas::new();
+        let mut activity = ActivityLog::new();
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(EguiRect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 400.0))),
+                ..Default::default()
+            },
+            |ui| {
+                render_project(ui, &mut history, &mut canvas, &mut activity);
+            },
+        );
+        out.textures_delta.clear();
+        assert!(canvas.perf.last_project_rows < 100);
+        assert_eq!(history.as_ref().unwrap().model().components.len(), 5000);
     }
 }

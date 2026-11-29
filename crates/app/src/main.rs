@@ -5,10 +5,7 @@
 //! scaling and keyboard accessibility. This is the app shell only — not a
 //! circuit editor.
 
-mod app;
-mod dock;
-mod organizer;
-mod schematic_canvas;
+use neocicu_app::app;
 
 fn main() -> std::process::ExitCode {
     neocicu_observability::install_panic_hook("neocicu");

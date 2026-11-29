@@ -10,7 +10,7 @@ use neocicu_schematic::Canvas;
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
 
-pub(crate) fn run() -> eframe::Result {
+pub fn run() -> eframe::Result {
     eframe::run_native(
         "Neocicu",
         eframe::NativeOptions {
@@ -46,7 +46,7 @@ impl Units {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Shell {
+pub struct Shell {
     dock: DockState<Panel>,
     theme: ThemePreference,
     units: Units,
@@ -82,6 +82,35 @@ impl Default for Shell {
 }
 
 impl Shell {
+    /// Construct the real application shell around a supplied workload.
+    /// Intended for isolated performance benchmarks; normal app startup still
+    /// uses persisted state or `Default`.
+    #[doc(hidden)]
+    pub fn for_benchmark(history: Option<SchematicHistory>) -> Self {
+        Self {
+            history,
+            ..Self::default()
+        }
+    }
+
+    /// Canvas access for deterministic benchmark gesture scripting.
+    #[doc(hidden)]
+    pub fn benchmark_canvas_mut(&mut self) -> &mut Canvas {
+        &mut self.canvas
+    }
+
+    /// Read-only canvas diagnostics for the benchmark harness.
+    #[doc(hidden)]
+    pub fn benchmark_canvas(&self) -> &Canvas {
+        &self.canvas
+    }
+
+    /// Draw the complete app shell, including menus, toolbar, dock and panels.
+    #[doc(hidden)]
+    pub fn draw(&mut self, ui: &mut Ui) {
+        self.draw_shell(ui);
+    }
+
     fn load(storage: Option<&dyn eframe::Storage>) -> Self {
         storage
             .and_then(|storage| eframe::get_value::<Self>(storage, STORAGE_KEY))
@@ -260,7 +289,7 @@ impl Shell {
         KeyboardShortcut::new(Modifiers::COMMAND, Key::Y)
     }
 
-    fn draw(&mut self, ui: &mut Ui) {
+    fn draw_shell(&mut self, ui: &mut Ui) {
         if self.organizer.is_none() {
             // egui matches shortcuts logically and ignores extra modifiers, so
             // redo must be consumed before undo and Shift must be checked

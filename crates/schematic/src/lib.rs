@@ -31,7 +31,7 @@ pub mod view;
 use neocicu_model::Model;
 
 pub use align::{AlignEdge, DistributeAxis};
-pub use canvas::{Canvas, Drag, SnapPreview, Tool};
+pub use canvas::{Canvas, CanvasPerfCounters, Drag, SnapPreview, Tool};
 pub use clipboard::Clipboard;
 pub use geom::{Point, Rect, Size};
 pub use history::{CanvasHistoryError, SchematicHistory};
