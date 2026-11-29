@@ -1,11 +1,13 @@
 //! Simulation engine.
 //!
-//! Linear DC operating points are available via [`dc`]. An additive
-//! experimental nonlinear DC slice is available via [`nonlinear`]; physical
-//! transient, AC and mixed-signal analyses are not implemented yet.
+//! Linear DC operating points are available via [`dc`], with an additive
+//! experimental nonlinear DC slice in [`nonlinear`]. A bounded linear R/C/L
+//! transient slice is available via [`transient`]; AC and mixed-signal
+//! analyses are not implemented yet.
 
 pub mod dc;
 pub mod nonlinear;
+pub mod transient;
 
 /// Entry point for running simulations.
 #[derive(Debug, Clone, Default)]

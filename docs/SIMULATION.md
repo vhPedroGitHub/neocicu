@@ -155,6 +155,38 @@ device kinds; it does not extend the source schema or the linear solver.
 Pseudo-transient continuation is not a transient-analysis claim. It is not
 T-302-complete.
 
+### Bounded linear transient slice (T-303, incomplete)
+
+`neocicu_sim_core::transient::solve` is an additive caller-driven linear R/C/L
+integrator. The caller supplies a node-indexed network (node 0 is explicit
+ground), positive finite element values, initial conditions, source callback,
+breakpoints and hard work limits. It does not adapt `FlatNetlist`, infer
+terminals, parse source descriptions, or evaluate waveforms. Current-source
+callbacks return amperes and voltage-source callbacks return volts.
+
+At `start`, capacitor voltages and inductor currents are hard MNA constraints
+solved jointly with KCL and ideal voltage-source constraints. Missing ICs are
+invalid input; inconsistent constraints produce `InitialInconsistent` and
+non-unique constraints produce `InitialNonUnique`. No IC is relaxed or
+overridden. Ideal impulses are not modeled. Subsequent integration uses
+backward Euler only. A step-doubling estimate (one full step versus two half
+steps) controls the timestep; rejected trials do not commit state. Breakpoints
+must be strictly increasing, inside the requested interval, and are landed on
+exactly. The source callback is sampled at each step's right endpoint, so an
+event value is the post-event/right-continuous value. Duplicate-time PWL knots
+must be collapsed by the caller to their final knot value (last duplicate wins).
+
+The implementation is a bounded reference slice, not a real-time guarantee:
+reports attempted/accepted/rejected steps and linear solve counts, with caller
+caps on steps and rejections (and fixed maximum dimensions of 256 nodes and
+512 elements). The 1 kOhm/1 uF, 1 V/10 us ramp through 3 ms with a 2 us
+maximum step used 1,540 attempts (1,539 accepted, 1 rejected) and 4,621
+linear solves. These deterministic operation counters bound algorithmic work,
+not elapsed time. Its dense pivoted solve is cubic in the MNA
+dimension; no wall-clock deadline, scalability threshold, nonlinear device,
+trapezoidal/Gear method, or stiff-solver claim is made. T-303 remains open,
+including the acceptance criterion “real-time feasible.”
+
 - **Nonlinear OP** — damping, full model-card and reference-matrix validation.
 - **DC** — sweep, sensitivity, pole-zero.
 - **Transient** — adaptive timestep, LTE control, trapezoidal/Gear, event
