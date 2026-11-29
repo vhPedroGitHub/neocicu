@@ -209,3 +209,23 @@ son propuestas y una discrepancia requiere investigación, no regeneración cieg
 - Sin cambios en `crates/`, `Cargo.lock`, workflows ni tablero; solo
   `tests/fixtures/**` + `docs/TESTING.md`.
 - La disponibilidad y resultado de ngspice dependen del entorno de ejecución (§8).
+
+## 11. Propiedades DC y reporte de cobertura
+
+`dc_properties` usa una semilla fija para reproducir los casos. Contrasta las
+tensiones y corrientes de redes resistivas con cálculos analíticos y comprueba
+Kirchhoff, permutación de identificadores, inversión y escala. Un fallo muestra
+la semilla, el caso y el elemento comprobado.
+
+El workflow **Solver coverage** ejecuta las pruebas del verificador de referencias
+y genera un informe HTML de `neocicu-sim-core`. Descarga el artefacto
+`neocicu-solver-coverage` de la ejecución y abre `index.html`. Para reproducirlo:
+
+```bash
+rustup component add llvm-tools-preview
+cargo install --locked cargo-llvm-cov --version 0.9.2
+cargo llvm-cov --locked -p neocicu-sim-core --html --output-dir target/solver-coverage
+```
+
+El informe abarca el código Rust del solver ejecutado por sus pruebas. El contraste
+completo con un binario ngspice sigue el procedimiento de la sección 8.

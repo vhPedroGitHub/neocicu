@@ -1,0 +1,35 @@
+name: Solver coverage
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sim-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - name: Check golden fixture verifier
+        run: python3 -m unittest discover -s tests -p test_verify_ngspice.py
+      - name: Install coverage runner
+        run: cargo install --locked cargo-llvm-cov --version 0.9.2
+      - name: Measure solver coverage
+        run: cargo llvm-cov --locked -p neocicu-sim-core --html --output-dir target/solver-coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neocicu-solver-coverage
+          path: target/solver-coverage/html/
+          if-no-files-found: error
