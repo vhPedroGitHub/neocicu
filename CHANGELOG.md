@@ -1,11 +1,17 @@
 # Changelog
 
-> Status: scaffold changelog. The entries below document repository setup;
-> they do not assert that version 0.1.0 or this changelog has been published.
+> The 0.1.0 entry documents the workspace scaffold. It does not assert that
+> version 0.1.0 has been published.
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
+
+### Added
+- Local diagnostic logging for the CLI, desktop app, and MCP server.
+  `--verbose` enables DEBUG logging to stderr, and repeating the flag enables
+  TRACE. Unexpected panics report a generic message without exposing payloads
+  or locations. (T-010)
 
 ## [0.1.0] - 2026-11-27
 
