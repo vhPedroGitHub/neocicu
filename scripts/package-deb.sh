@@ -77,7 +77,7 @@ chmod 0644 "$sysroot/usr/share/doc/$pkg/LICENSE" "$sysroot/usr/share/doc/$pkg/RE
 # ---- derive runtime dependencies -------------------------------------------
 # baseline: always-present ELF runtime (also in `ldd`/`readelf NEEDED` output).
 split_deps() {
-  printf '%s' "$1" | tr ',' '\n' \
+  printf '%s\n' "$1" | tr ',' '\n' \
     | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d'
 }
 
@@ -107,7 +107,7 @@ runtime_extra=(
 
 deps=$(
   {
-    printf 'libc6\nlibgcc-s1\n'
+    printf '%s\n' libc6 libgcc-s1
     split_deps "$derived"
     printf '%s\n' "${runtime_extra[@]}"
   } | LC_ALL=C sort -u | LC_ALL=C paste -sd, - | sed 's/,/, /g'
