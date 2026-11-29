@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Neocicu docs hub</title>
-  <meta name="description" content="Offline-first docs hub and tutorial for the features currently implemented in Neocicu v0.1.5: the model and the linear DC solver.">
+  <meta name="description" content="Offline-first docs hub for Neocicu v0.1.5: core model, linear DC solver, desktop shell, persistence, libraries, history and observability.">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -15,10 +15,11 @@
       <h1>Neocicu docs</h1>
       <p class="tagline">Open-source, agent-native electronics design environment &mdash; pure Rust.</p>
       <p class="banner">
-        <strong>Early scaffold (v0.1.1).</strong>
-        This hub describes what is implemented in this tree today. The desktop shell is available. CLI subcommands, MCP tools, transient/AC simulation, MCU backends
-        and 3D export are <strong>planned, not shipped</strong>. Nothing here
-        requires a network connection, a build step, or JavaScript.
+        <strong>Early preview (v0.1.5).</strong>
+        This hub describes what is implemented in this tree. CLI subcommands, MCP
+        transport/tools, nonlinear/transient/AC simulation, MCU backends and 3D
+        export are <strong>planned, not shipped</strong>. Nothing here requires a
+        network connection, a build step, or JavaScript.
       </p>
     </div>
   </header>
@@ -39,27 +40,27 @@
     <section aria-labelledby="intro-heading">
       <h2 id="intro-heading">What works right now</h2>
       <p class="lead">
-        The runnable core is small and deterministic: a core design
-        <em>model</em> (components, pins, nets, typed parameters, netlist
-        flattening) and a <em>linear DC operating point</em> solver using
-        modified nodal analysis. A checked-in divider example lets you verify
-        the DC result from first principles with Python alone.
+        The runnable core is deterministic: a design <em>model</em> (components,
+        pins, nets, typed parameters, netlist flattening), a <em>linear DC
+        operating point</em> solver with sparse LU, versioned <em>.ncic</em>
+        persistence and workspaces, bounded KiCad/SPICE import, a persistent
+        desktop shell, undo/redo handlers and local diagnostics.
       </p>
       <div class="grid">
         <div class="card">
           <h3><a href="GETTING-STARTED.md">Getting started</a></h3>
-          <p>A walkthrough that runs the example, explains the netlist and the
-             math, and shows the optional Rust and ngspice checks.</p>
+          <p>A walkthrough that runs the divider example, explains the netlist and
+             the DC math, and shows the optional Rust and ngspice checks.</p>
         </div>
         <div class="card">
           <h3><a href="../examples/README.md">Examples</a></h3>
-          <p>Small, checked-in circuits with reproducible, dependency-free
-             verification &mdash; no GUI or simulator required.</p>
+          <p>Checked-in circuits with reproducible, dependency-free verification
+             &mdash; no GUI or simulator required.</p>
         </div>
         <div class="card">
           <h3><a href="TESTING.md">Verification</a></h3>
-          <p>How fixtures and tolerances are defined, and how references are
-             derived independently rather than fabricated.</p>
+          <p>Fixture methodology, seeded solver properties and the optional,
+             independently derived ngspice contrast.</p>
         </div>
       </div>
     </section>
@@ -86,31 +87,50 @@
             <tr>
               <th scope="row">Linear DC solution</th>
               <td><span class="badge ok">Available</span></td>
-              <td>Solve ideal resistor / independent source networks for node
-                  voltages and branch currents via <code>neocicu-sim-core::dc</code>.</td>
+              <td>Solve ideal resistor/source networks with MNA, pivoted dense or
+                  sparse LU, explicit ground and residual diagnostics.</td>
             </tr>
             <tr>
-              <th scope="row">Divider example</th>
+              <th scope="row">Desktop shell</th>
               <td><span class="badge ok">Available</span></td>
-              <td>Run <code>verify.py</code> and the matching Rust test against a
-                  checked-in reference.</td>
+              <td>Run <code>cargo run -p neocicu-app</code> on a desktop with
+                  graphics support for dockable panels, themes and saved layout.</td>
             </tr>
             <tr>
-              <th scope="row">Desktop GUI</th>
+              <th scope="row">Persistence and workspaces</th>
               <td><span class="badge ok">Available</span></td>
-              <td>Run <code>cargo run -p neocicu-app</code> on a desktop with graphics support to explore the dockable application shell.</td>
+              <td>Save/load v1 <code>.ncic</code>, explicit backup/recovery,
+                  variants and BOM groups. Unknown versions are rejected.</td>
+            </tr>
+            <tr>
+              <th scope="row">Libraries and history</th>
+              <td><span class="badge ok">Available</span></td>
+              <td>Syntax-only KiCad/SPICE import, versioned catalog resolution,
+                  component bundles and transport-independent undo/redo handlers.</td>
+            </tr>
+            <tr>
+              <th scope="row">Observability</th>
+              <td><span class="badge ok">Available</span></td>
+              <td>Local, sanitized stderr diagnostics and panic handling in CLI,
+                  GUI and MCP entrypoints; no telemetry.</td>
+            </tr>
+            <tr>
+              <th scope="row">Fixtures and property tests</th>
+              <td><span class="badge partial">In progress</span></td>
+              <td>Analytic divider/RC fixtures and 128 seeded DC cases run; a
+                  coverage report is not yet integrated.</td>
             </tr>
             <tr>
               <th scope="row">CLI subcommands</th>
               <td><span class="badge planned">Planned</span></td>
-              <td><code>neocicu-cli</code> prints a scaffold message; no real
-                  commands are wired up.</td>
+              <td><code>neocicu-cli</code> is a scaffold with diagnostics; real
+                  operations require T-402.</td>
             </tr>
             <tr>
-              <th scope="row">MCP tools</th>
+              <th scope="row">MCP tools and transports</th>
               <td><span class="badge planned">Planned</span></td>
-              <td>Interfaces are described in <a href="MCP.md">MCP.md</a> as a
-                  design target, not a running server.</td>
+              <td>History handlers exist, but <code>neocicu-mcp</code> has no
+                  stdio/HTTP server yet (T-401).</td>
             </tr>
             <tr>
               <th scope="row">Transient / AC / nonlinear / mixed-signal</th>
@@ -119,7 +139,7 @@
                   <a href="SIMULATION.md">SIMULATION.md</a> for the design.</td>
             </tr>
             <tr>
-              <th scope="row">MCU and 3D export</th>
+              <th scope="row">Schematic editor, MCU and 3D export</th>
               <td><span class="badge planned">Planned</span></td>
               <td>Not available in this build.</td>
             </tr>
@@ -137,7 +157,8 @@ python3 -m unittest discover -s examples/voltage-divider -v
 # optional, if ngspice is installed:
 python3 examples/voltage-divider/verify.py --ngspice
 # optional, with a Rust toolchain:
-cargo test -p neocicu-sim-core solves_divider_fixture</code></pre>
+cargo test -p neocicu-sim-core solves_divider_fixture
+cargo run -p neocicu-app</code></pre>
       <p>
         The first command ends with
         <code>PASS: example matches the independently derived reference.</code>
@@ -153,12 +174,17 @@ cargo test -p neocicu-sim-core solves_divider_fixture</code></pre>
           &mdash; netlist <code>divider.cir</code>, analytic verifier
           <code>verify.py</code>, optional ngspice cross-check.
         </li>
+        <li>
+          <a href="../tests/fixtures/rc/rc.cir">RC transient fixture</a>
+          &mdash; analytic ramp response, CSV samples and the optional real
+          ngspice contrast in <a href="TESTING.md">TESTING.md</a>.
+        </li>
       </ul>
       <p>
-        Example values are taken from the canonical fixture at
-        <code>tests/fixtures/divider/</code>; they are not invented here. The
-        verifier compares computed values to that fixture's reference using its
-        declared tolerances, and can fail if either side changes.
+        Example values come from canonical fixtures in <code>tests/fixtures/</code>;
+        they are not invented in the examples. Verifiers compare against those
+        independent references using declared tolerances and can fail if either
+        side changes.
       </p>
     </section>
 
@@ -168,22 +194,22 @@ cargo test -p neocicu-sim-core solves_divider_fixture</code></pre>
       <ul class="links">
         <li><a href="GETTING-STARTED.md">Getting started / tutorial</a></li>
         <li><a href="ARCHITECTURE.md">Architecture and crate map</a></li>
+        <li><a href="SIMULATION.md">Implemented linear DC and simulation design</a></li>
+        <li><a href="PERSISTENCE.md">Persistence format and workspaces</a></li>
+        <li><a href="LIBRARIES.md">Library import and resolution</a></li>
+        <li><a href="OBSERVABILITY.md">Observability</a></li>
         <li><a href="TESTING.md">Testing and fixture methodology</a></li>
         <li><a href="MCP.md">MCP design (planned interface)</a></li>
         <li><a href="MICROCONTROLLERS.md">Microcontrollers (design target)</a></li>
-        <li><a href="SIMULATION.md">Simulation model and honesty rules (design target)</a></li>
-        <li><a href="PERSISTENCE.md">Persistence format</a></li>
-        <li><a href="OBSERVABILITY.md">Observability</a></li>
         <li><a href="GIT-FLOW.md">Git flow</a>, <a href="RELEASING.md">Releasing</a></li>
-        <li><a href="../README.md">Project README</a>, <a href="../PLAN.md">Roadmap</a></li>
+        <li><a href="../README.md">Project README</a>, <a href="../PLAN.md">Master plan</a></li>
       </ul>
       <details>
         <summary>Reading planned-feature docs without being misled</summary>
         <p>
-          Some documents (for example <code>MCP.md</code> and
-          <code>SIMULATION.md</code>) describe the intended architecture and
-          interfaces of future work. They are useful design references, but
-          they do not mean those features are available in this build. The
+          Some documents (for example <code>MCP.md</code>,
+          <code>SIMULATION.md</code> and <code>MICROCONTROLLERS.md</code>)
+          describe intended architectures and interfaces of future work. The
           status table above is authoritative for what runs today.
         </p>
       </details>
@@ -201,9 +227,8 @@ cargo test -p neocicu-sim-core solves_divider_fixture</code></pre>
       <p>
         Publishing this hub to GitHub Pages is <strong>not done</strong> by this
         work: the live Pages workflow currently deploys only
-        <code>landing/</code> and was deliberately left unchanged. No video or
-        recording is included. The browser-based GUI and simulator are not
-        available to demonstrate.
+        <code>landing/</code>. No video or recording is included. The browser
+        GUI, MCP tools, 3D and MCU workflows are not available to demonstrate.
       </p>
     </section>
   </main>

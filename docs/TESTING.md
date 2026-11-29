@@ -1,24 +1,22 @@
 # Pruebas de verificación del simulador
 
-Guía corta de pruebas de integración / *golden* y contraste con **ngspice**.
-Tarea **T-009** ("primer tramo de infraestructura de pruebas"): dejar la base de
-verificación **antes** de que exista el solver. Este documento no añade
-funcionalidad al simulador.
+Guía de fixtures *golden*, pruebas de propiedades del solver DC y contraste
+opcional con **ngspice**. T-009 sigue **en progreso**: ya hay propiedades y
+fixtures consumidos por Rust; falta consolidar el informe de cobertura en CI.
 
 ## 1. Objetivo y alcance
 
 - Fixtures reproducibles + esta guía. **Ninguna prueba ficticia**: no hay test
-  que compare un valor consigo mismo ni que pase siempre. Como aún no existe
-  solver, ningún test Rust consume estos fixtures todavía; `cargo test
-  --workspace` sigue verde sin cambios en `crates/`.
-- Cambios de T-009 limitados a `tests/` y `docs/TESTING.md`. No se tocan
-  `Cargo.lock`, workflows, `crates/` ni el tablero (`tasks/`). **T-009 no se
-  cierra** aquí.
-- Lo que queda para la **siguiente etapa** (no T-009): propiedades del solver
-  (linealidad, convergencia, orden de convergencia, conservación,
-  determinismo/reproducibilidad, robustez), *property-based testing*,
-  cobertura, más fixtures (AC, DC sweep, noise, `.model`/`.subckt`, MC) y
-  contraste automático con ngspice en CI.
+  que compare un valor consigo mismo ni que pase siempre.
+- El solver DC de `crates/sim-core` consume la referencia analítica del divisor
+  (`linear_dc.rs`) y `dc_properties.rs` comprueba 128 redes deterministas
+  serie/paralelo: solución analítica, Kirchhoff, permutaciones de ID, signos y
+  escalado. Los fixtures RC se contrastan con ngspice real mediante
+  `tests/verify_ngspice.py`.
+- La cobertura de código todavía no se publica como artefacto de CI; por eso
+  T-009 permanece `in_progress`. No se afirma una cobertura medida.
+- Quedan pendientes cobertura automatizada, más fixtures (AC, DC sweep, noise,
+  `.model`/`.subckt`, Monte-Carlo) y contraste ngspice automatizado en CI.
 
 ## 2. Dónde viven las cosas
 
@@ -105,8 +103,8 @@ Cuatro niveles distintos; no mezclar:
      exponencial es suave y se muestrea con paso `10 µs` y `τ=1 ms`. Propuesto:
      `tol_abs(V)=1e-3, tol_rel=1e-3; tol_abs(I)=1e-6, tol_rel=1e-3`;
      reducir `tmax` para apretar.
-   - Los números son **valores iniciales propuestos** para el solver de Neocicu,
-     aún sin medición contra este solver.
+   - Los números son **umbrales ya usados por los tests Rust** del solver de Neocicu,
+     sin una medición global de error fuera de los casos cubiertos.
 2. **`golden_same_version`** — *golden* vs re-ejecución **misma versión** +
    misma entrada + mismos ajustes. Salida determinista ⇒ coincide salvo
    formateo. `tol_abs(V)=1e-9, tol_abs(I)=1e-12` (más laxo si el formato de
@@ -142,9 +140,10 @@ sin validarla independientemente.
    en PR**; nunca actualizar goldens a ciegas; entender por qué cambió. Un
    golden autogenerado por el propio sistema solo detecta regresiones, no
    corrección ⇒ combinar con referencia analítica + contraste ngspice.
-5. **Cuando exista solver:** tests Rust (`crates/sim-core/tests/…` o `tests/…`
-   en el crate) que lean `tests/fixtures/…`, corren el solver y comparan con
-   tolerancia; `cargo test`. Determinismo obligatorio. (Siguiente etapa.)
+5. **Con solver:** tests Rust en `crates/sim-core/tests/` leen
+   `tests/fixtures/…`, ejecutan el solver y comparan con tolerancia;
+   `cargo test`. `dc_properties.rs` añade una familia determinista con semilla
+   fija. Determinismo obligatorio.
 6. **Verificación completa** (AGENTS.md):
 
    ```sh
@@ -201,11 +200,14 @@ son propuestas y una discrepancia requiere investigación, no regeneración cieg
   documentado; `diff` revisado; no actualizar a ciegas.
 - Mantener `expected.*` estables; `LF`, sin timestamps; versionar en git.
 
-## 10. Verificación de este cambio (T-009)
+## 10. Estado verificado de T-009
 
 - Analíticos verificados independientemente del simulador: divisor `V(out)`
   `=7.5`, `I=2.5 mA`, `P=25 mW`; RC con las fórmulas por tramos de §3 y
   precisión decimal de 40 dígitos. Las pruebas verifican continuidad y CSV.
-- Sin cambios en `crates/`, `Cargo.lock`, workflows ni tablero; solo
-  `tests/fixtures/**` + `docs/TESTING.md`.
-- La disponibilidad y resultado de ngspice dependen del entorno de ejecución (§8).
+- `cargo test --workspace` incluye `linear_dc.rs`, `sparse_dc.rs` y
+  `dc_properties.rs`; el verificador Python tiene seis pruebas sin ngspice.
+- Contraste real: ngspice 47 supera el verificador completo con tolerancias
+  sin relajar; el resultado exacto y la versión quedan registrados en §8.
+- Un informe de cobertura automatizado aún no está integrado: T-009 sigue
+  abierta. La disponibilidad de ngspice depende del entorno de ejecución (§8).
