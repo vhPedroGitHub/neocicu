@@ -22,7 +22,7 @@ core; GPU rendering only in `app`/`d3`; real-time scheduling in `sim-core`;
 `mcu` plugs emulators (QEMU/simavr/Renode) + HIL. Today only the model, linear
 DC core, persistence, shell, history handlers and diagnostics are wired.
 
-## Current scope (v0.1.5)
+## Current preview scope
 
 The completed foundation includes CI, git flow, the public repository, the
 release pipeline, the landing page, the component model, units and expressions,
