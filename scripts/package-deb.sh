@@ -82,7 +82,8 @@ split_deps() {
 }
 
 mkdir -p "$stage/debian"
-printf 'Source: %s\n\nPackage: %s\n' "$pkg" "$pkg" > "$stage/debian/control"
+printf 'Source: %s\n\nPackage: %s\nArchitecture: %s\n' \
+  "$pkg" "$pkg" "$arch" > "$stage/debian/control"
 shlibs_out=$(
   cd "$stage" &&
     dpkg-shlibdeps --ignore-missing-info -O -T/dev/null \
