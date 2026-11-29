@@ -125,8 +125,9 @@ impl Camera {
     pub fn fit_to_content(&mut self, content: Rect, viewport: Rect, padding_px: f32) {
         let content_w = content.width();
         let content_h = content.height();
-        // empty rect (no content) -> reset zoom, keep centre.
-        if content_w <= 0.0 && content_h <= 0.0 && content.min == content.max {
+        // `Rect::ZERO` is the empty-content sentinel -> reset zoom, keep centre.
+        // Other zero-area rects represent a point and must recenter on it.
+        if content == Rect::default() {
             self.zoom = RESET_ZOOM;
             return;
         }
@@ -231,6 +232,23 @@ mod tests {
         assert!((cam.center.y - 25.0).abs() < 1e-3);
         // scaled to fit width: (800-40)/100 = 7.6, height (600-40)/50=11.2 -> 7.6
         assert!((cam.zoom - 7.6).abs() < 1e-2, "zoom={}", cam.zoom);
+    }
+
+    #[test]
+    fn fit_to_point_recentres_without_treating_point_as_empty() {
+        let mut cam = Camera::new(Point::new(-20.0, 40.0), 3.0);
+        let point = Point::new(125.0, -37.0);
+        cam.fit_to_content(Rect::from_corners(point, point), viewport(), 20.0);
+        assert_eq!(cam.center, point);
+        assert_eq!(cam.zoom, RESET_ZOOM);
+    }
+
+    #[test]
+    fn fit_to_empty_content_resets_zoom_but_keeps_center() {
+        let mut cam = Camera::new(Point::new(-20.0, 40.0), 3.0);
+        cam.fit_to_content(Rect::default(), viewport(), 20.0);
+        assert_eq!(cam.center, Point::new(-20.0, 40.0));
+        assert_eq!(cam.zoom, RESET_ZOOM);
     }
 
     #[test]

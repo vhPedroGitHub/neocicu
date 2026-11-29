@@ -139,6 +139,12 @@ fn clear_error(canvas: &mut Canvas) {
     canvas.last_error = None;
 }
 
+/// The canvas owns shortcuts only when it has focus and a text editor does not.
+/// egui 0.37 reports keyboard input wanted even for a focused non-text canvas.
+fn canvas_keyboard_focus(ui: &Ui, response: &egui::Response) -> bool {
+    response.has_focus() && !ui.ctx().text_edit_focused()
+}
+
 // ---- toolbar --------------------------------------------------------------
 
 #[derive(Default)]
@@ -1148,7 +1154,7 @@ fn handle_keyboard(
     view_rect: Rect,
     activity: &mut ActivityLog,
 ) {
-    if !response.has_focus() || ui.ctx().egui_wants_keyboard_input() {
+    if !canvas_keyboard_focus(ui, response) {
         return;
     }
     let ctx = ui.ctx();
@@ -1285,7 +1291,7 @@ fn handle_clipboard_events(
     view_rect: Rect,
     activity: &mut ActivityLog,
 ) {
-    if !response.has_focus() {
+    if !canvas_keyboard_focus(ui, response) {
         return;
     }
     let ctx = ui.ctx();
@@ -1308,21 +1314,7 @@ fn handle_clipboard_events(
                 }
             }
             egui::Event::Cut => {
-                let ids = canvas.selection.ids();
-                if let Some(h) = history.as_mut() {
-                    match ops::cut_selection(h, &ids) {
-                        Ok(Some(clip)) => {
-                            if let Ok(json) = clip.to_json() {
-                                ctx.copy_text(json);
-                            }
-                            canvas.clipboard = Some(clip);
-                            canvas.selection.clear();
-                            clear_error(canvas);
-                        }
-                        Ok(None) => push_activity(activity, "Cut: nothing selected"),
-                        Err(e) => set_error(canvas, activity, format!("Cut failed: {e}")),
-                    }
-                }
+                do_cut(history, canvas, ctx, activity);
                 ctx.request_repaint();
             }
             egui::Event::Paste(text) => {
@@ -1389,7 +1381,7 @@ fn context_menu(
 
     if on_selection {
         if ui.button("Cut").clicked() {
-            do_cut(history, canvas, activity);
+            do_cut(history, canvas, ui.ctx(), activity);
             ui.close();
         }
         if ui.button("Copy").clicked() {
@@ -1522,13 +1514,22 @@ fn do_copy(
     }
 }
 
-fn do_cut(history: &mut Option<SchematicHistory>, canvas: &mut Canvas, activity: &mut ActivityLog) {
+fn do_cut(
+    history: &mut Option<SchematicHistory>,
+    canvas: &mut Canvas,
+    ctx: &egui::Context,
+    activity: &mut ActivityLog,
+) {
     let ids = canvas.selection.ids();
     if let Some(h) = history.as_mut() {
         match ops::cut_selection(h, &ids) {
             Ok(Some(clip)) => {
+                if let Ok(json) = clip.to_json() {
+                    ctx.copy_text(json);
+                }
                 canvas.clipboard = Some(clip);
                 canvas.selection.clear();
+                clear_error(canvas);
             }
             Ok(None) => push_activity(activity, "Cut: nothing selected"),
             Err(e) => set_error(canvas, activity, format!("Cut failed: {e}")),
@@ -1883,8 +1884,8 @@ mod tests {
             }
         }
 
-        fn frame(&mut self, events: Vec<egui::Event>) {
-            let mut out = self.ctx.run_ui(
+        fn frame_output(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let mut output = self.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(self.screen),
                     events,
@@ -1892,7 +1893,66 @@ mod tests {
                 },
                 |ui| render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity),
             );
+            output.textures_delta.clear();
+            output
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let mut out = self.frame_output(events);
             out.textures_delta.clear();
+        }
+
+        fn focused_canvas_key(&mut self, key: egui::Key) {
+            let mut output = self.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(self.screen),
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| {
+                    let (response, _) =
+                        ui.allocate_painter(Vec2::new(500.0, 400.0), Sense::FOCUSABLE);
+                    response.request_focus();
+                    handle_keyboard(
+                        ui,
+                        &response,
+                        &mut self.history,
+                        &mut self.canvas,
+                        rect_from_egui(response.rect),
+                        &mut self.activity,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+        }
+
+        fn frame_with_text_edit(
+            &mut self,
+            events: Vec<egui::Event>,
+            text: &mut String,
+            text_rect: &mut Option<EguiRect>,
+        ) -> egui::FullOutput {
+            let mut output = self.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(self.screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let response =
+                        ui.add_sized(Vec2::new(180.0, 24.0), egui::TextEdit::singleline(text));
+                    *text_rect = Some(response.rect);
+                    render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity);
+                },
+            );
+            output.textures_delta.clear();
+            output
         }
 
         fn idle(&mut self) {
@@ -1935,6 +1995,101 @@ mod tests {
         )
         .unwrap();
         (h, id)
+    }
+
+    fn click_event(pos: Pos2) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn focused_canvas_shortcuts_handle_escape_and_enter() {
+        let (history, _) = history_with_component_at(Point::new(40.0, 25.0));
+        let mut app = CanvasHarness::new(Some(history), Canvas::new());
+        app.canvas.tool = Tool::Pan;
+        app.focused_canvas_key(egui::Key::Escape);
+        assert_eq!(app.canvas.tool, Tool::Select);
+
+        app.canvas.drag = Drag::Pan {
+            last_screen: Point::new(20.0, 10.0),
+        };
+        app.focused_canvas_key(egui::Key::Enter);
+        assert!(matches!(app.canvas.drag, Drag::None));
+    }
+
+    #[test]
+    fn text_edit_focus_prevents_canvas_shortcut_leakage() {
+        let (history, id) = history_with_component_at(Point::new(40.0, 25.0));
+        let mut app = CanvasHarness::new(Some(history), Canvas::new());
+        let mut text = String::new();
+        let mut text_rect = None;
+        app.frame_with_text_edit(vec![], &mut text, &mut text_rect);
+        let rect = text_rect.unwrap();
+        app.frame_with_text_edit(
+            vec![
+                click_event(rect.center()),
+                egui::Event::PointerButton {
+                    pos: rect.center(),
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            &mut text,
+            &mut text_rect,
+        );
+        app.canvas.tool = Tool::Pan;
+        app.canvas.selection.set([id.clone()]);
+        app.frame_with_text_edit(
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: Some(egui::Key::Escape),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::Cut,
+            ],
+            &mut text,
+            &mut text_rect,
+        );
+        assert_eq!(app.canvas.tool, Tool::Pan);
+        assert_eq!(app.canvas.selection.ids(), vec![id.clone()]);
+        assert!(app.canvas.clipboard.is_none());
+        assert!(app
+            .history
+            .as_ref()
+            .unwrap()
+            .model()
+            .components
+            .iter()
+            .any(|c| c.id == id));
+    }
+
+    #[test]
+    fn cut_updates_system_clipboard_output_as_well_as_internal_clipboard() {
+        let (history, id) = history_with_component_at(Point::new(40.0, 25.0));
+        let mut app = CanvasHarness::new(Some(history), Canvas::new());
+        app.canvas.selection.set([id]);
+        let mut out = app.ctx.run_ui(egui::RawInput::default(), |ui| {
+            do_cut(
+                &mut app.history,
+                &mut app.canvas,
+                ui.ctx(),
+                &mut app.activity,
+            );
+        });
+        assert!(app.canvas.clipboard.is_some());
+        assert!(app.canvas.selection.is_empty());
+        assert!(out.platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if !text.is_empty())
+        }));
+        out.textures_delta.clear();
     }
 
     #[test]

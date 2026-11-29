@@ -105,6 +105,27 @@ rows rather than model size.
   separate Gamescope session; empty shell, blank control, and post-change
   5000-component captures were sequential in the same Gamescope process.
 
+## Proposed hardware-completed presentation protocol
+
+This harness does not currently expose accelerated-output or scanout evidence,
+so this protocol is a proposal and no headless or `Shell::draw` result can pass
+it. On a target display/GPU host, use the same 5000-component schema, fixed
+seed, resolution, refresh rate, and application build for every phase; arrange
+for each phase to display unique, externally verifiable content so a completed
+presentation can be distinguished from a submitted or repeated frame. Capture
+hardware/compositor presentation timestamps or an equivalent validated
+presentation-completion signal, and record missed refresh slots and consecutive
+refresh gaps.
+
+Acceptance requires at most 1% missed presentation slots, both p95 and p99
+presentation intervals no greater than one refresh interval, and no gap longer
+than two refresh intervals. Deliberately inject a stall longer than two refresh
+intervals as a negative control and verify that the instrumentation fails it.
+The evidence must include the device/display configuration, per-phase counts,
+unique-content verification, and raw presentation records; CPU draw timings,
+headless tests, and compositor-paced frame-loop timing alone are not
+substitutes.
+
 Raw captures are outside the repository under `/tmp/opencode/t201-perf/`,
 including `same-session-empty.json`, `same-session-control.json`,
 `same-session-5000.json`, their `.cpu.json` files, `shell-5000.json` (before
