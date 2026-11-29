@@ -64,10 +64,10 @@ to T-804.
 3. Merge; **tag** `vX.Y.Z` on `main`.
 4. `release.yml` runs:
    - cross-platform build (linux/windows/macos arm64+x86);
-   - portable archives (`scripts/package-portable.sh`); no installers
-     produced by this workflow yet (original T-801 installer acceptance
-     retained + proposed in `docs/PACKAGING-T801.md`);
-     signing/notarization are targets (T-802);
+    - portable archives (`scripts/package-portable.sh`) and an unsigned
+      Linux amd64 `.deb` (`scripts/package-deb.sh`); the remaining installer
+      formats are tracked in [PACKAGING-T801](PACKAGING-T801.md);
+      signing/notarization are targets (T-802);
    - **checksums** (`scripts/checksums.sh` + `scripts/verify-checksums.sh`);
      SBOM; **changelog** from merged PRs + `T-XXX` refs;
    - **GitHub Release** + artifacts;
@@ -87,12 +87,11 @@ to T-804.
 
 ## Artifacts (T-801)
 
-This `release.yml` builds portable archives, checksums and the SBOM (no
-signing). The artifact list applies to tags built with this workflow version;
+This `release.yml` builds portable archives, an unsigned Linux amd64 `.deb`,
+checksums and the SBOM. The list applies to tags built with this workflow version;
 see [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
-published downloads. **No per-OS
-installer is produced yet**; original T-801 installer acceptance is retained
-and a smallest-slice proposal is in [PACKAGING-T801](PACKAGING-T801.md).
+published downloads. The `.deb` is not part of v0.1.6, and the original T-801
+installer acceptance is retained in [PACKAGING-T801](PACKAGING-T801.md).
 Packaging logic lives in `scripts/package-portable.sh`, `scripts/checksums.sh`,
 `scripts/verify-checksums.sh` and is verified before artifacts are uploaded
 and before the GitHub Release is created. `scripts/mark-tasks.mjs` still marks
