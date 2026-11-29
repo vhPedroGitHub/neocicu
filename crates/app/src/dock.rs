@@ -1,6 +1,9 @@
 use eframe::egui::{self, Id, Ui, WidgetText};
 use egui_dock::{DockArea, DockState, NodeIndex, Split, TabIndex, TabInsert, TabViewer};
+use neocicu_schematic::{Canvas, SchematicHistory};
 use serde::{Deserialize, Serialize};
+
+use crate::schematic_canvas::{self, ActivityLog};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub(crate) enum Panel {
@@ -92,19 +95,30 @@ pub(crate) fn move_panel(
     show_panel(dock, source);
 }
 
-pub(crate) fn draw(ui: &mut Ui, dock: &mut DockState<Panel>) {
+/// Shared render context handed to panels (schematic canvas needs history +
+/// canvas + activity; Inspector/Project read the same).
+pub(crate) struct DockContext<'a> {
+    pub history: &'a mut Option<SchematicHistory>,
+    pub canvas: &'a mut Canvas,
+    pub activity: &'a mut ActivityLog,
+}
+
+pub(crate) fn draw(ui: &mut Ui, dock: &mut DockState<Panel>, ctx: DockContext<'_>) {
+    let mut tabs = ShellTabs { ctx: Some(ctx) };
     DockArea::new(dock)
         .id(Id::unique("neocicu-dock"))
         .style(egui_dock::Style::from_egui(ui.style()))
         .show_secondary_button_hint(false)
         .show_leaf_close_all_buttons(false)
         .show_leaf_collapse_buttons(false)
-        .show_inside(ui, &mut ShellTabs);
+        .show_inside(ui, &mut tabs);
 }
 
-struct ShellTabs;
+struct ShellTabs<'a> {
+    ctx: Option<DockContext<'a>>,
+}
 
-impl TabViewer for ShellTabs {
+impl TabViewer for ShellTabs<'_> {
     type Tab = Panel;
 
     fn id(&mut self, tab: &mut Panel) -> Id {
@@ -132,25 +146,35 @@ impl TabViewer for ShellTabs {
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| match tab {
                 Panel::Workspace => {
-                    ui.heading("Welcome to Neocicu");
-                    ui.label("This is the desktop shell. Circuit editing is not available yet.");
-                    ui.add_space(8.0);
-                    ui.label(
-                        "Use Organize Panels or drag tabs to rearrange them. \
-                         Use the arrow keys on a focused divider or drag it to resize panels.",
-                    );
+                    if let Some(ctx) = self.ctx.as_mut() {
+                        // Workspace fills remaining space; no scrollbars.
+                        schematic_canvas::render_workspace(
+                            ui,
+                            ctx.history,
+                            ctx.canvas,
+                            ctx.activity,
+                        );
+                    } else {
+                        ui.label("Workspace unavailable.");
+                    }
                 }
                 Panel::Project => {
-                    ui.heading("Project");
-                    ui.label("No project is open.");
+                    if let Some(ctx) = self.ctx.as_mut() {
+                        schematic_canvas::render_project(ui, ctx.history, ctx.canvas, ctx.activity);
+                    }
                 }
                 Panel::Inspector => {
-                    ui.heading("Inspector");
-                    ui.label("Nothing is selected.");
+                    if let Some(ctx) = self.ctx.as_mut() {
+                        schematic_canvas::render_inspector(ui, ctx.history.as_ref(), ctx.canvas);
+                    } else {
+                        ui.heading("Inspector");
+                        ui.label("Nothing is selected.");
+                    }
                 }
                 Panel::Activity => {
-                    ui.heading("Activity");
-                    ui.label("No activity yet.");
+                    if let Some(ctx) = self.ctx.as_mut() {
+                        schematic_canvas::render_activity(ui, ctx.activity, ctx.canvas);
+                    }
                 }
                 Panel::KeyboardHelp => crate::app::keyboard_help(ui),
             });
