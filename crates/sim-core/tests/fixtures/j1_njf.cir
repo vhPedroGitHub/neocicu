@@ -1,0 +1,16 @@
+T-302 J1 NJF classic B=1
+.temp 27
+.options plotwinsize=0 numdgt=15 nopage gmin=0
+VDD dd 0 DC 5
+RD dd d 10k
+VG g 0 DC -1
+J1 d g 0 JN1
+.model JN1 NJF(VTO=-2 BETA=1e-4 LAMBDA=0 IS=1e-14 N=1 B=1)
+.op
+.control
+set noaskquit
+run
+print v(d) v(g) @J1[id] @J1[ig] @J1[is]
+quit
+.endc
+.end

@@ -149,8 +149,45 @@ same selected collector branch and passes physical verification. The simpler
 diode-clamp cases exercise aid stages only; they do not claim convergence
 improvement.
 
-This remains an experimental diode/BJT/MOSFET/JFET foundation without a pinned
-ngspice reference matrix. The adapter only supports its documented bounded
+An initial pinned ngspice-42 reference capture is recorded at
+`crates/sim-core/tests/fixtures/ngspice42-op.txt` (Debian Ubuntu Noble package
+`42+ds-3build1`, ngspice-42, 2024-03-31 build). It includes D1 diode clamp,
+M1/M2 MOS1, J1/J2 JFET, native Q1/Q2 BJT diagnostic cases, and both L1 latch
+states. The log's printed values are tool captures, not values inferred from
+Neocicu. This is a captured reference record with a **partial automated
+comparison harness**, not complete SPICE coverage. Automated comparisons cover
+D1 `v(out)`, MOS1 NMOS `v(d)`, and MOS1 PMOS `v(d)` with
+`max(5e-5 V, 2e-5 * |reference|)` tolerances (the absolute floor allows for
+the capture's printed precision); independent diode/load-line and MOSFET
+analytic checks remain in the unit tests. Both latch-state tests also check
+captured `c1/c2` values at `5e-5 V` absolute tolerance and retain independent
+Ebers–Moll KCL checks. These are bounded observation comparisons, not full
+SPICE compatibility tests. J1/J2 remain diagnostic-only: ngspice-42 printed
+that model parameter `N` is unrecognized/ignored and its gate junction
+limiting/current conventions are not yet mapped defensibly, so their values
+are deliberately not counted as passes. BJT captures similarly remain
+diagnostic only. D1's ngspice `v(out)` is
+0.6928910 V (`@D1[id]` 4.307675 mA), while Neocicu uses its pinned
+300.15 K thermal voltage and Shockley law; observed difference is retained,
+not silently normalized. MOS1/MOS2 and NJF/PJF mappings are documented in the
+capture. MOS1 uses body tied to source (the Neocicu model has no body effect).
+JFET comparison is restricted to B=1; ngspice emitted an ignored-`N` warning,
+and its reverse-junction `ig` includes implementation behavior not equivalent
+to Neocicu's unclamped Shockley junctions/no physical gmin. The BJT capture is
+native Gummel–Poon and is diagnostic only: it is not a validated Ebers–Moll
+reference. Latch node voltages capture both stable branches, but native BJT
+mapping remains a caveat and is not proof of transistor-level equivalence.
+No uniform numerical tolerance is claimed for these captured values; the
+remaining diagnostic-only values have no cross-simulator tolerance. The
+existing solver's default residual/update tolerances are not cross-simulator
+acceptance tolerances. Capture regeneration used ngspice-42 batch mode via
+the checked-in `.cir` inputs; fixture provenance and SHA-256 checksums are
+recorded in `crates/sim-core/tests/fixtures/SHA256SUMS` (verify with
+`sha256sum -c SHA256SUMS` from that directory). A future comparison matrix
+must explicitly classify JFET gmin/limiting and BJT mapping differences.
+
+This remains an experimental diode/BJT/MOSFET/JFET foundation without a full
+automated ngspice reference comparison harness. The adapter only supports its documented bounded
 device kinds; it does not extend the source schema or the linear solver.
 Pseudo-transient continuation is not a transient-analysis claim. It is not
 T-302-complete.
