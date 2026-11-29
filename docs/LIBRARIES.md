@@ -61,3 +61,43 @@ version label, applies project/global shadowing, and fails as a whole if any
 present reference is missing or ambiguous. Documentation is stored as inert
 text in `Asset::Documentation` and selected with `Selection::documentation`.
 No document path is opened or fetched by the library layer.
+
+## Sources, signals and stimuli
+
+`neocicu_model::source` adds an optional `Bundle::source` descriptor for source
+and stimulus catalog entries. `SourceSpec` records the electrical quantity
+(`voltage` or `current`), an application role (`independent`, `rail`, `battery`,
+`solar`, or `other`), and a waveform. Roles and categories are browsing
+metadata; they do not define electrical behavior. `ComponentLibrary::sources`
+and `ComponentLibrary::search_sources` use the same deterministic id ordering
+and token/category rules as ordinary bundle search. Waveform kind, quantity,
+role, distribution, and file provenance are part of the searchable metadata.
+
+Supported waveform descriptors are:
+
+- `dc`: one constant `level`, in volts or amperes.
+- `ac`: sinusoidal phasor with `amplitude`, `frequency_hz`, and `phase_rad`.
+- `sine`: time-domain sine with `amplitude`, `frequency_hz`, `phase_rad`, and
+  `offset`.
+- `pulse`: `initial`/`pulsed` levels plus `delay_s`, `rise_s`, `fall_s`,
+  `width_s`, and `period_s`. Field names carry the time unit.
+- `pwl`: ordered `points` with `time_s` and `value`; equal consecutive times
+  are allowed to describe a step.
+- `noise`: a `distribution` (`uniform`, `gaussian`, or `other`), `amplitude`,
+  and a `seed` for reproducible consumers.
+- `file_driven`: a `FileSourceRef` naming a waveform file asset.
+
+`FileSourceRef` stores a stable file name, optional catalog namespace, format
+label, exact release label, and an optional SHA-256 digest. It names provenance
+only: this layer does not open, parse, interpolate, or execute file contents.
+The persistence catalog in this release has no waveform-file `AssetKind`, so
+resolving that reference is not implemented. `Catalog::resolve_bundle` does not
+attempt to resolve `Bundle::source`.
+
+Validation is structural: values must be finite, pulse timing and noise
+amplitude must not be negative, pulse width and period must be positive, PWL
+times must be non-decreasing, and required provenance fields must be non-empty.
+No numeric defaults or datasheet values are supplied. These descriptors do not
+evaluate a waveform, generate samples, define a simulator model, or assert that
+a source has been simulated. Unknown waveform kinds are retained as serde
+fallbacks and rejected by validation rather than silently interpreted.

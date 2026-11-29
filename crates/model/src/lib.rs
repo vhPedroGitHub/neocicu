@@ -93,6 +93,13 @@
 //! documentation references. It is structural only: the versioned catalog and
 //! all file/import handling remain in `neocicu_persistence::library`, which
 //! resolves bundles through the same exact-version API used by components.
+//!
+//! # API consumed by T-453 (sources, signals and stimuli)
+//!
+//! [`source`] adds structural [`source::SourceSpec`] metadata to a
+//! [`library::Bundle`]: signal quantity, application role, waveform shape, and
+//! file provenance for file-driven stimuli. It describes data only; it does not
+//! evaluate waveforms, read files, or claim simulated behavior.
 
 pub mod component;
 pub mod error;
@@ -103,6 +110,7 @@ pub mod netlist;
 pub mod parameter;
 pub mod pin;
 pub mod reference;
+pub mod source;
 pub mod units;
 
 pub use component::{Component, ComponentId, COMPONENT_SCHEMA_VERSION};

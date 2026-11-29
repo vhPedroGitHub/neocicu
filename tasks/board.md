@@ -4,8 +4,8 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 17
-- ⬜ todo: 60
+- ✅ done: 18
+- ⬜ todo: 59
 
 ## By phase
 
@@ -67,7 +67,7 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-450** Component library structure — _library_ `P0` (deps: T-110, T-115)
 - ⬜ todo **T-451** Full analog catalog — _library_ `P0` (deps: T-450, T-302)
 - ⬜ todo **T-452** Full digital/logic catalog — _library_ `P1` (deps: T-450, T-309)
-- ⬜ todo **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
+- ✅ done **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-454** Sensors + actuators — _library_ `P1` (deps: T-450, T-307)
 - ⬜ todo **T-455** Connectors + switches + relays + protection — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-456** Meters + virtual instruments catalog — _library_ `P1` (deps: T-450, T-311)
