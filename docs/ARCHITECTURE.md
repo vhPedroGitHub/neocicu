@@ -1,6 +1,8 @@
 # Architecture
 
 Pure-Rust Cargo workspace. Dependency direction is acyclic; core has no GUI.
+The diagram is the target module layout; the current build wires only the
+shell, model, linear DC core, persistence, history handlers and diagnostics.
 
 ```
                 neocicu-app (egui + wgpu GUI)
@@ -22,51 +24,66 @@ Pure-Rust Cargo workspace. Dependency direction is acyclic; core has no GUI.
 ## Crates
 
 - **neocicu-model**: components, pins, nets, params, units, expressions; serde-stable; no I/O.
-- **neocicu-schematic**: symbols, wiring, hierarchy, ERC, netlist extraction, exports.
-- **neocicu-sim-core**: deterministic mixed-signal real-time engine.
-- **neocicu-persistence**: versioned `.ncic`, migrations, libraries, undo journal, atomic I/O.
-- **neocicu-mcu**: MCU backend trait + emulator/HIL adapters + peripherals.
-- **neocicu-d3**: 3D model, meshes, parametric, PCB 3D, export.
-- **neocicu-app**: egui + wgpu app; layout, docking, viewport, probes, theme.
-- **neocicu-mcp-server**: MCP (stdio + HTTP) over all core crates.
-- **neocicu-cli**: headless operations for CI/agents.
+- **neocicu-schematic**: planned symbols, wiring, hierarchy, ERC, netlist extraction, exports.
+- **neocicu-sim-core**: currently deterministic linear DC MNA (dense/sparse LU);
+  mixed-signal real-time engine is the target architecture.
+- **neocicu-persistence**: versioned `.ncic` v1, explicit backups, workspaces,
+  library catalog/import and the undo journal; no published older schema to migrate.
+- **neocicu-mcu**: planned MCU backend trait + emulator/HIL adapters + peripherals.
+- **neocicu-d3**: planned 3D model, meshes, parametric, PCB 3D and export.
+- **neocicu-app**: egui/eframe desktop shell with docking, persisted layout and theme;
+  schematic editor and probes are not wired yet.
+- **neocicu-mcp-server**: scaffold plus transport-independent history handlers;
+  real stdio/HTTP MCP is T-401.
+- **neocicu-cli**: scaffold with local diagnostics; real subcommands need T-402.
+- **neocicu-observability**: shared stderr-only logging and sanitized panic policy.
 
 ## Simulation engine (neocicu-sim-core)
 
-Mixed-signal real-time. See `docs/SIMULATION.md`.
+Implemented now: deterministic linear DC operating point using MNA, scaled
+partial pivoting and a sparse or dense LU backend. Explicit ground, stable pin
+roles, typed parameters, residuals and singular/ill-conditioned diagnostics are
+part of the API. See `docs/SIMULATION.md`.
 
-- **Analog**: Modified Nodal Analysis; sparse LU; **nonlinear Newton-Raphson**
-  with convergence aids; adaptive transient (LTE) + event breakpoints + stiff
-  solvers; AC; DC; noise; sensitivity.
-- **Digital**: 4-state (0/1/X/Z) event-driven; timing checks; compact models.
-- **Mixed-signal**: analog↔digital boundary sync; deterministic.
-- **Real-time**: wall-clock pacing; pause/step; live edit; deterministic replay.
-- **Realism layer (T-314)**: toggleable per-effect; documented equations.
-- **MCU**: `neocicu-mcu` drives/reads pins in lockstep with analog; timing-true.
-- Determinism: seed all RNG; no time-of-day; reproducible.
+Target architecture (not shipped): nonlinear Newton-Raphson, adaptive transient,
+AC, noise and sensitivity; 4-state digital logic; analog↔digital sync; wall-clock
+pacing, pause/step, live edits and deterministic replay; a toggleable realism
+layer with documented equations; and `neocicu-mcu` lockstep with analog.
+Determinism remains a hard rule for all future solvers.
 
 ## Rendering (egui + wgpu)
 
-CPU layout (egui) + GPU (wgpu) rendering. 2D schematic canvas + 3D viewport.
-Custom wgpu pipelines for schematic, waveforms, 3D. Headless core never depends
-on GPU; rendering is a thin shell.
+Current: the `neocicu-app` shell uses eframe/egui with native wgpu backends for
+windows, panels, persisted layout and theming. There is no schematic canvas,
+waveform view or 3D viewport yet.
+
+Target: CPU layout (egui) plus a GPU (wgpu) 2D schematic canvas and 3D viewport,
+with custom pipelines for schematics, waveforms and 3D. The headless core must
+never depend on the GPU; rendering stays a thin shell.
 
 ## Persistence
 
-`.ncic` = versioned JSON (+ optional binary); `FORMAT_ID`; schema migrations;
-atomic writes; backups. Libraries separate. See tasks T-113.
+`.ncic` v1 = versioned UTF-8 JSON: source sheets, components, wires, nets and
+custom classes. Unknown versions are rejected rather than guessed; explicit
+`save_backup`/`load_backup` support recovery without automatic overwrite.
+Workspaces add variants and BOM groups. See `docs/PERSISTENCE.md`.
 
 ## MCP
 
-`neocicu-mcp-server`; `rmcp`. Everything in core is reachable by agents. See
-`docs/MCP.md`.
+`neocicu-mcp-server` is a diagnostics scaffold with transport-independent
+history handlers. The `rmcp` transport and the rest of the tool surface remain
+planned (T-401 onward). See `docs/MCP.md`.
 
 ## Cross-platform
 
-No OS-specific code in core. `app` uses platform-native windows; packaging per
-OS in release. Rust → single binary; no runtime. MSRV pinned.
+No OS-specific code in core. `app` uses platform-native windows; CI builds
+Linux, Windows and macOS targets, and releases publish portable archives with
+SHA-256 checksums plus an SBOM. Installers, signing and notarization remain
+planned (T-801/T-802). MSRV pinned.
 
 ## Testing
 
-Unit + integration + property + golden + **SPICE corpus** + **simulation
-regression** + **MCP schema tests**. CI-gated. See `docs/` + `AGENTS.md`.
+Current: unit, integration and seeded DC property tests, analytic fixtures for
+divider and RC, and an optional contrast against real ngspice. A coverage
+report is still pending (T-009). Planned: a broader SPICE corpus, simulation
+regression and MCP schema tests. See `docs/TESTING.md` and `AGENTS.md`.

@@ -33,8 +33,16 @@ Keep an `[Unreleased]` section for unreleased work and follow
 into a dated version section when preparing that release.
 
 Tag releases from `main` only after the release PR is accepted and CI passes.
-See [Observability policy](OBSERVABILITY.md) for future logging, error, and
-privacy expectations.
+See [Observability policy](OBSERVABILITY.md) for the implemented local logging,
+error and privacy rules.
+
+## Current release reality
+
+Tags through `v0.1.5` publish portable `.tar.gz` archives for Linux x86_64,
+Windows x86_64 and macOS x86_64/aarch64, per-target `SHA256SUMS` files and a
+CycloneDX SBOM. They do **not** publish installers or signed/notarized binaries.
+The items below marked as targets belong to T-801/T-802/T-804 and must not be
+reported as done before their checks exist.
 
 ## Flow
 
@@ -43,13 +51,14 @@ privacy expectations.
 3. Merge; **tag** `vX.Y.Z` on `main`.
 4. `release.yml` runs:
    - cross-platform build (linux/windows/macos arm64+x86);
-   - package (see T-801); **sign + notarize** (T-802);
+   - portable archives now; installers/signing/notarization are targets (T-801/T-802);
    - **checksums**; SBOM; **changelog** from merged PRs + `T-XXX` refs;
    - **GitHub Release** + artifacts;
    - **mark tasks done**: `node scripts/mark-tasks.mjs` scans merged commits/PRs
      for `Closes T-XXX`, sets `status: done`, regenerates cards/board, opens a
      PR back to `develop`. ("release marcando tasks".)
-   - landing download links refresh (T-804); Pages redeploy.
+   - landing download links resolve dynamically from GitHub Releases; Pages
+     redeploys from `main`. Checksum display polish remains a T-804 target.
 5. Back-merge `main` → `develop`.
 6. `hotfix/*` for urgent patches → `main` + `vX.Y.Z+1` + back-merge.
 
@@ -61,10 +70,9 @@ privacy expectations.
 
 ## Artifacts (T-801)
 
-- Linux: `.AppImage`, `.deb`, `.rpm`, portable `.tar.gz`.
-- Windows: `.msi`, `.exe`, portable `.zip`.
-- macOS: `.dmg`, `.app`, universal (arm64+x86_64).
-- `SHA256SUMS`; signatures.
+- Published now: per-platform portable `.tar.gz`, per-target `SHA256SUMS`, SBOM.
+- Targets, not published yet: Linux `.AppImage`/`.deb`/`.rpm`; Windows `.msi`/`.exe`;
+  macOS `.dmg`/`.app` and a universal binary; signatures.
 - `neocicu-rust-sbom.tar.gz` contains per-crate CycloneDX JSON from the tagged
   workspace. Publication requires the [supply-chain checks](../SECURITY.md#ci-and-release-inventory)
   to pass.

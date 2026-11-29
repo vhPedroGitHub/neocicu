@@ -22,7 +22,12 @@
   }
 
   function label(os) {
-    return { windows: 'Download for Windows', 'macos-arm': 'Download for macOS', 'macos-intel': 'Download for macOS', linux: 'Download for Linux' }[os] || 'Download';
+    return {
+      windows: 'Get Windows archive',
+      'macos-arm': 'Get macOS archive',
+      'macos-intel': 'Get macOS archive',
+      linux: 'Get Linux archive'
+    }[os] || 'Get portable archive';
   }
 
   function setHref(id, url) {
@@ -52,7 +57,10 @@
       setHref('dl-macos-intel', base + 'neocicu-' + tag + '-macos-x86_64.tar.gz');
       setHref('dl-linux', base + 'neocicu-' + tag + '-linux-x86_64.tar.gz');
       var ver = document.getElementById('latest-version');
-      if (ver) ver.textContent = 'Latest: ' + tag + ' · Cross-platform · Pure Rust · MIT · ' + RELEASES;
+      if (ver) {
+        ver.textContent = 'Latest: ' + tag + ' · Portable archives + SHA-256 + SBOM · ' +
+          'No installers or signatures yet · ' + RELEASES;
+      }
       // also rewire primary
       if (primary) {
         var map = { windows: 'neocicu-' + tag + '-windows-x86_64.tar.gz', 'macos-arm': 'neocicu-' + tag + '-macos-aarch64.tar.gz', 'macos-intel': 'neocicu-' + tag + '-macos-x86_64.tar.gz', linux: 'neocicu-' + tag + '-linux-x86_64.tar.gz' };

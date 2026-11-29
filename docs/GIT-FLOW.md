@@ -1,11 +1,14 @@
 # Git flow
 
-Trunk-based-with-`develop`, PR-only. Nothing reaches `main` except via release.
+Trunk-based with `develop`, PR-only. The normal path is feature → `develop` →
+release → `main`; small verified feature fixes may also target `main` by
+exception (for example PR #27). `main` must always stay releasable.
 
 ## Branches
 
-- **`main`** — always releasable; protected; merged only from `release/*`,
-  `hotfix/*`, or release automation. Tags `vX.Y.Z` cut from `main`.
+- **`main`** — always releasable; protected; normally merged from `release/*`,
+  `hotfix/*`, or release automation, with explicit small feature exceptions.
+  Tags `vX.Y.Z` cut from `main`.
 - **`develop`** — integration; protected; feature PRs target `develop`.
 - **`feature/<TASK-ID>-<name>`** — e.g. `feature/t-301-mna-solver`. From `develop`.
 - **`release/X.Y.Z`** — stabilize; PR to `main`; then back-merge to `develop`.
@@ -28,7 +31,8 @@ Trunk-based-with-`develop`, PR-only. Nothing reaches `main` except via release.
 ## Release
 
 See `docs/RELEASING.md`. `vX.Y.Z` tag → CI cross-platform build → GitHub
-Release + signed artifacts + checksums + changelog → **mark tasks done**.
+Release + portable archives + checksums + SBOM + changelog → **mark tasks done**.
+Signing and installers remain targets (T-801/T-802).
 
 ## Branch protection (apply once, admin)
 

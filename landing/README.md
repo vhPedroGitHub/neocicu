@@ -4,17 +4,25 @@ Static site, **orca.dev-style**: dark `#08090a`, surface `#0e0f11`, muted `#1a1b
 `#f7f8f8`/`#8a8f98`, border `#ffffff14`, radius 12px, **Inter** + **JetBrains Mono**.
 
 - `index.html`, `styles.css`, `app.js`, `assets/`.
-- No build step. Core content works without JS. The product roadmap is aspirational:
-  the current `develop` branch contains an early Rust workspace and component
-  model, not a finished electronics-design application or the advertised solver,
-  MCP, MCU, or 3D workflows.
+- No build step. Core content works without JS; `app.js` only detects the OS and,
+  when the GitHub API is reachable, replaces the static Releases links with direct
+  latest-release asset links.
+- Copy distinguishes **shipped** from **planned**: the preview includes the
+  component model, linear DC solver, desktop shell, `.ncic` persistence,
+  workspaces, library import, undo/redo and local observability. Schematic
+  editing, nonlinear/transient/AC/mixed-signal simulation, MCP tools, MCU
+  backends, 3D, installers and signing are roadmap items.
+- Releases publish portable `.tar.gz` archives, per-platform `SHA256SUMS` and an
+  SBOM. Do not describe them as installers or signed/notarized builds.
 - See the [roadmap](https://github.com/vhPedroGitHub/neocicu/blob/develop/PLAN.md),
-  [task status](https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md),
+  [task board](https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/board.md),
+  [task source](https://github.com/vhPedroGitHub/neocicu/blob/develop/tasks/tasks.json)
   and [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
-  project progress and any published builds. Do not imply installers are available.
+  the current boundary.
 - Deployed to **GitHub Pages** via `.github/workflows/pages.yml`.
 
 Local preview: `python3 -m http.server -d landing` or `npx serve landing`.
 
-Release links point to GitHub Releases; available artifacts depend on published
-releases. Do not change download detection or release pipelines as part of T-005.
+Release asset names in `app.js` must match `.github/workflows/release.yml`.
+Changing download detection or the release pipeline belongs to T-804/T-801; do
+not fold it into a copy-only change.

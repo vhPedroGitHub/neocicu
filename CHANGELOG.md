@@ -1,11 +1,26 @@
 # Changelog
 
-> Status: preparing `0.1.0`. Publication is only complete after the GitHub
-> Release and GitHub Pages workflows finish successfully.
+> Status: latest published release `v0.1.5`. Publication is complete only
+> after the GitHub Release and GitHub Pages workflows finish successfully.
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
+
+### Added
+- Deterministic seeded DC property tests for 128 series/parallel networks,
+  including analytic solutions, Kirchhoff, permutations, signs and scaling (T-009).
+- Documentation and landing status reconciled with the merged implementation:
+  linear DC, sparse LU, desktop shell, persistence, libraries, history,
+  observability and supply-chain checks.
+
+### Changed
+- Task board updated: T-010, T-101, T-301 and T-811 are done; T-009 remains
+  in progress until a coverage report is integrated.
+
+### Notes
+- No installers, signatures, MCP tools, nonlinear/transient/AC simulation,
+  MCU backends or 3D export are claimed as shipped by this update.
 
 ## [0.1.5] - 2026-11-29
 
