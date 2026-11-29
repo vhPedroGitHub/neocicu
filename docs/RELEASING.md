@@ -106,7 +106,8 @@ and before the GitHub Release is created. `scripts/mark-tasks.mjs` still marks
 |---|---|---|
 | `neocicu-<tag>-<platform>.tar.gz` | all four | portable archive |
 | `neocicu-<tag>-<platform>.zip` | `windows-x86_64` | portable Windows zip |
-| `SHA256SUMS-<platform>.txt` | all four | per-platform SHA-256 manifest; one line per artifact on that platform |
+| `neocicu_X.Y.Z_amd64.deb` | `linux-x86_64` | **unsigned** Linux amd64 `.deb`, no maintainer scripts; runtime `Depends` derived via `dpkg-shlibdeps`; see `docs/PACKAGING-T801.md` |
+| `SHA256SUMS-<platform>.txt` | all four | per-platform SHA-256 manifest; one line per artifact on that platform (`.tar.gz`, `.zip`, `.deb`) |
 | `SHA256SUMS` | release-wide | combined SHA-256 manifest over all payload artifacts, incl. SBOM |
 | `neocicu-rust-sbom.tar.gz` | release-wide | CycloneDX 1.5 SBOM, one JSON per workspace crate; see below |
 
@@ -131,11 +132,11 @@ sha256sum -c SHA256SUMS-<platform>.txt   # one platform
 Checksums detect corruption/modification in transit; they are **not** signatures
 and do not authenticate the publisher (that is T-802).
 
-**Not shipped by this slice; original T-801 installer acceptance retained +
-outstanding:** Linux `.AppImage`/`.deb`/`.rpm`; Windows `.msi`/`.exe`(NSIS);
-macOS `.dmg`/`.app`/universal binary. (Windows `.zip` above is a portable
-archive, not an installer.) Smallest real unsigned proposal +
-reusable-work notes: [PACKAGING-T801](PACKAGING-T801.md).
+**Original T-801 installer acceptance retained; one installer now produced:**
+Linux amd64 unsigned `.deb` (above). **Outstanding:** Linux `.AppImage`/`.rpm`;
+Windows `.msi`/`.exe`(NSIS); macOS `.dmg`/`.app`/universal binary.
+(Windows `.zip` above is a portable archive, not an installer.) Reuse +
+remaining smallest-scope notes: [PACKAGING-T801](PACKAGING-T801.md).
 **Deferred to other tasks:** signed artifacts (T-802); notarization (T-802);
 package-manager repositories; auto-update (T-803); landing-download changes
 (T-804).

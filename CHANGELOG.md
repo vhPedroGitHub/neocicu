@@ -20,8 +20,11 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
   observability and supply-chain checks.
 - Cross-platform packaging hardening (T-801): `scripts/package-portable.sh`,
   `scripts/checksums.sh`, `scripts/verify-checksums.sh`,
-  `scripts/assert-checksum-file-set.sh`, `scripts/verify-zip.sh`; portable
-  Windows `.zip` in addition to `.tar.gz`; combined `SHA256SUMS` manifest;
+  `scripts/assert-checksum-file-set.sh`, `scripts/verify-zip.sh`,
+  `scripts/package-deb.sh`; portable Windows `.zip` in addition to `.tar.gz`;
+  **unsigned Linux amd64 `.deb`** (no maintainer scripts; `dpkg-shlibdeps`
+  runtime `Depends`; added to checksums + release assets; metadata/extraction/
+  install smoke on disposable runner); combined `SHA256SUMS` manifest;
   SHA-256 for every release artifact incl. the CycloneDX SBOM; SBOM verified
   against an upstream checksum generated before artifact upload; exact
   expected-file-set check per downloaded platform manifest before regenerating
