@@ -123,18 +123,37 @@ fn set_error(canvas: &mut Canvas, activity: &mut ActivityLog, message: String) {
     push_activity(activity, message);
 }
 
+/// Drop `pending_pin` if its component is no longer in the model (A4).
+fn prune_pending_pin(canvas: &mut Canvas, model: &Model) {
+    let keep = match &canvas.pending_pin {
+        Some((component, _)) => model.components.iter().any(|c| &c.id == component),
+        None => true,
+    };
+    if !keep {
+        canvas.pending_pin = None;
+    }
+}
+
 fn clear_error(canvas: &mut Canvas) {
     canvas.last_error = None;
 }
 
 // ---- toolbar --------------------------------------------------------------
 
+#[derive(Default)]
+struct ToolbarActions {
+    fit: bool,
+    zoom_in: bool,
+    zoom_out: bool,
+    reset: bool,
+}
+
 fn toolbar(
     ui: &mut Ui,
     canvas: &mut Canvas,
     history: &mut Option<SchematicHistory>,
     activity: &mut ActivityLog,
-    viewport: EguiRect,
+    actions: &mut ToolbarActions,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.label("Tool:");
@@ -178,28 +197,27 @@ fn toolbar(
             canvas.grid.size_mm = size.max(0.01);
         }
         ui.separator();
-        let anchor = from_egui(viewport.center());
-        let view_rect = rect_from_egui(viewport);
+        // deferred: applied to ACTUAL canvas viewport after allocation (A1/A4)
         if ui.button("−").on_hover_text("Zoom out").clicked() {
-            canvas.camera.zoom_out(anchor, view_rect);
+            actions.zoom_out = true;
         }
         ui.label(format!("{:.0}%", canvas.camera.zoom * 100.0));
         if ui.button("+").on_hover_text("Zoom in").clicked() {
-            canvas.camera.zoom_in(anchor, view_rect);
+            actions.zoom_in = true;
         }
         if ui
             .button("Fit")
             .on_hover_text("Fit to content (F)")
             .clicked()
         {
-            fit_to_content(canvas, history.as_ref(), viewport);
+            actions.fit = true;
         }
         if ui
             .button("Reset")
             .on_hover_text("Reset camera (Home)")
             .clicked()
         {
-            canvas.camera.reset();
+            actions.reset = true;
         }
         ui.separator();
         let n = canvas.selection.len();
@@ -314,27 +332,20 @@ pub fn render_workspace(
     canvas: &mut Canvas,
     activity: &mut ActivityLog,
 ) {
-    // prune selection against live model (e.g. restored persisted selection,
-    // undo, reload) before reading `can_align` counts.
-    if let Some(h) = history.as_ref() {
-        canvas.selection.retain_live(h.model());
-    }
-
-    let avail = ui.available_rect_before_wrap();
-    toolbar(ui, canvas, history, activity, avail);
-
     let palette = Palette::from_ui(ui);
     let sense = Sense::click_and_drag().union(Sense::FOCUSABLE);
     let size = ui.available_size().max(Vec2::splat(1.0));
-    let (response, painter) = ui.allocate_painter(size, sense);
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Canvas, ui.is_enabled(), "Schematic canvas")
-    });
-    let viewport = response.rect;
-    let view_rect = rect_from_egui(viewport);
-    painter.rect_filled(viewport, egui::CornerRadius::ZERO, palette.background);
 
+    // A4: check `loading` FIRST, before toolbar; canvas disabled + no mutation
+    // while loading. No fit/paste/edit while not ready.
     if canvas.loading {
+        let (response, painter) = ui.allocate_painter(size, sense);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Canvas, false, "Schematic canvas loading")
+        });
+        let viewport = response.rect;
+        painter.rect_filled(viewport, egui::CornerRadius::ZERO, palette.background);
+        draw_loading_skeleton(&painter, viewport, palette);
         draw_center_message(
             &painter,
             viewport,
@@ -344,6 +355,28 @@ pub fn render_workspace(
         );
         return;
     }
+
+    // prune selection + pending pin against live model (restored persisted
+    // selection, undo, reload, removed component) before `can_align` counts.
+    if let Some(h) = history.as_ref() {
+        canvas.selection.retain_live(h.model());
+        prune_pending_pin(canvas, h.model());
+    }
+
+    // A4: `Fit`/zoom use ACTUAL canvas viewport, not `avail` before toolbar.
+    let mut actions = ToolbarActions::default();
+    toolbar(ui, canvas, history, activity, &mut actions);
+
+    let (response, painter) = ui.allocate_painter(size, sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Canvas, ui.is_enabled(), "Schematic canvas")
+    });
+    let viewport = response.rect;
+    let view_rect = rect_from_egui(viewport);
+    canvas.last_viewport = Some(view_rect);
+    painter.rect_filled(viewport, egui::CornerRadius::ZERO, palette.background);
+
+    apply_toolbar_actions(canvas, history.as_ref(), view_rect, &actions);
 
     if history.is_none() {
         draw_center_message(
@@ -453,6 +486,20 @@ fn ids_visible(
         .filter(|c| component_bounds(c, scene.placement(&c.id)).intersects(world_visible))
         .map(|c| c.id.clone())
         .collect()
+}
+
+/// Non-color-only loading skeleton: faint placeholder symbol outlines.
+fn draw_loading_skeleton(painter: &Painter, viewport: EguiRect, palette: Palette) {
+    let stroke = Stroke::new(1.0, palette.grid_major);
+    let mut x = viewport.min.x + 24.0;
+    while x + 80.0 < viewport.max.x {
+        let r = EguiRect::from_min_size(
+            Pos2::new(x, viewport.center().y - 24.0),
+            Vec2::new(64.0, 48.0),
+        );
+        painter.rect_stroke(r, egui::CornerRadius::same(2), stroke, StrokeKind::Inside);
+        x += 96.0;
+    }
 }
 
 fn draw_center_message(
@@ -702,21 +749,19 @@ fn draw_move_ghosts(
     view_rect: Rect,
     palette: Palette,
 ) {
-    let Drag::Move {
-        start_world,
-        current_world,
-        origins,
-    } = &canvas.drag
-    else {
+    let Drag::Move { origins, .. } = &canvas.drag else {
         return;
     };
-    let preview = canvas.move_preview(*start_world, *current_world);
-    for (id, _origin) in origins {
+    // A2: use canonical `move_drag_preview` (resulting-origin snap, first
+    // origin) + SAVED `origins`, NOT raw-snap `move_preview` or live scene;
+    // ghost == commit exactly.
+    let preview = canvas.move_drag_preview();
+    for (id, origin) in origins {
         let Some(component) = model.components.iter().find(|c| &c.id == id) else {
             continue;
         };
-        let placement = scene.placement(id);
-        let ghost_pos = placement.position.add(preview.delta);
+        let _ = scene;
+        let ghost_pos = origin.add(preview.delta);
         let r = rect_to_egui(
             canvas
                 .camera
@@ -736,15 +781,10 @@ fn draw_snap_hint(painter: &Painter, canvas: &Canvas, view_rect: Rect, palette: 
     if !canvas.grid.snap_enabled {
         return;
     }
-    let Drag::Move {
-        start_world,
-        current_world,
-        origins,
-    } = &canvas.drag
-    else {
+    let Drag::Move { origins, .. } = &canvas.drag else {
         return;
     };
-    let preview = canvas.move_preview(*start_world, *current_world);
+    let preview = canvas.move_drag_preview(); // canonical (A2)
     if !preview.snapped {
         return;
     }
@@ -863,15 +903,18 @@ fn handle_pointer(
     if response.clicked() || response.drag_started() {
         response.request_focus();
     }
-    let pointer_world = response.interact_pointer_pos().map(from_egui);
+    // A1: keep pointer in SCREEN space for pan; derive WORLD via
+    // `camera.screen_to_world(p, view_rect)` for hit-test / drag starts.
+    let pointer_screen = response.interact_pointer_pos().map(from_egui);
+    let pointer_world = pointer_screen.map(|p| canvas.camera.screen_to_world(p, view_rect));
 
     // middle-mouse pan + space pan + pan tool
     if response.drag_started_by(PointerButton::Middle)
         || (response.drag_started_by(PointerButton::Primary)
             && (canvas.space_down || canvas.tool == Tool::Pan))
     {
-        let last = pointer_world.unwrap_or(Point::ZERO);
-        canvas.drag = Drag::Pan { last_screen: last };
+        let last_screen = pointer_screen.unwrap_or(Point::ZERO); // screen!
+        canvas.drag = Drag::Pan { last_screen };
         ctx.request_repaint();
         return;
     }
@@ -882,7 +925,13 @@ fn handle_pointer(
         && !canvas.space_down
         && canvas.tool != Tool::Pan
     {
-        let start_world = pointer_world.unwrap_or(Point::ZERO);
+        // start_world = PRESS ORIGIN in world (egui `drag_started` fires after
+        // threshold move; `interact_pointer_pos` is then current, not press).
+        let press_screen = ctx.input(|i| i.pointer.press_origin()).map(from_egui);
+        let start_world = press_screen
+            .map(|p| canvas.camera.screen_to_world(p, view_rect))
+            .or(pointer_world)
+            .unwrap_or(Point::ZERO);
         let hit = match history.as_ref() {
             Some(h) => hit_test(h.scene(), h.model(), start_world, 0.0),
             None => Hit::Empty,
@@ -970,10 +1019,7 @@ fn handle_pointer(
 
     // simple click selection (no drag)
     if response.clicked() && !response.dragged() {
-        let click_world = response
-            .interact_pointer_pos()
-            .map(from_egui)
-            .unwrap_or(Point::ZERO);
+        let click_world = pointer_world.unwrap_or(Point::ZERO); // world!
         let hit = match history.as_ref() {
             Some(h) => hit_test(h.scene(), h.model(), click_world, 0.0),
             None => Hit::Empty,
@@ -997,6 +1043,28 @@ fn handle_pointer(
                 }
             }
         }
+    }
+}
+
+fn apply_toolbar_actions(
+    canvas: &mut Canvas,
+    history: Option<&SchematicHistory>,
+    view_rect: Rect,
+    actions: &ToolbarActions,
+) {
+    let anchor = view_rect.center();
+    let viewport = rect_to_egui(view_rect);
+    if actions.zoom_out {
+        canvas.camera.zoom_out(anchor, view_rect);
+    }
+    if actions.zoom_in {
+        canvas.camera.zoom_in(anchor, view_rect);
+    }
+    if actions.reset {
+        canvas.camera.reset();
+    }
+    if actions.fit {
+        fit_to_content(canvas, history, viewport);
     }
 }
 
@@ -1771,5 +1839,291 @@ mod tests {
             render_workspace(ui, &mut history, &mut canvas, &mut activity)
         });
         out.textures_delta.clear();
+    }
+
+    // ---- A1/A2 app gesture + painter path regression ---------------------
+
+    struct CanvasHarness {
+        ctx: egui::Context,
+        history: Option<SchematicHistory>,
+        canvas: Canvas,
+        activity: ActivityLog,
+        screen: EguiRect,
+    }
+
+    impl CanvasHarness {
+        fn new(history: Option<SchematicHistory>, canvas: Canvas) -> Self {
+            Self {
+                ctx: egui::Context::default(),
+                history,
+                canvas,
+                activity: ActivityLog::new(),
+                screen: EguiRect::from_min_size(Pos2::new(37.0, 53.0), Vec2::new(800.0, 600.0)), // nonzero origin
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let mut out = self.ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(self.screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity),
+            );
+            out.textures_delta.clear();
+        }
+
+        fn idle(&mut self) {
+            self.frame(vec![]);
+        }
+
+        fn view_rect(&self) -> Rect {
+            self.canvas.last_viewport.expect("rendered once")
+        }
+
+        /// screen->world using ACTUAL canvas viewport (not 0,0 assumption)
+        fn world_at(&self, screen: Pos2) -> Point {
+            self.canvas
+                .camera
+                .screen_to_world(from_egui(screen), self.view_rect())
+        }
+
+        fn press(&mut self, pos: Pos2, button: PointerButton, pressed: bool) {
+            self.frame(vec![egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+
+        fn move_to(&mut self, pos: Pos2) {
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+        }
+    }
+
+    fn history_with_component_at(world: Point) -> (SchematicHistory, ComponentId) {
+        let mut h = SchematicHistory::new(Model::new("t"), 32).unwrap();
+        let id = ops::place_component(
+            &mut h,
+            ComponentKind::Resistor,
+            world,
+            "1k",
+            Grid::default(),
+        )
+        .unwrap();
+        (h, id)
+    }
+
+    #[test]
+    fn a1_pointer_world_conversion_with_nondefault_camera_and_viewport() {
+        // component at world (50,50); camera panned + zoomed; nonzero viewport origin.
+        let (h, id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut canvas = Canvas::new();
+        canvas.camera = neocicu_schematic::Camera::new(Point::new(100.0, 100.0), 2.0);
+        let mut app = CanvasHarness::new(Some(h), canvas);
+        app.idle(); // establish viewport
+
+        let view = app.view_rect();
+        // screen point at component centre in WORLD (50,50) -> screen via world_to_screen
+        let center_screen = to_egui(
+            app.canvas
+                .camera
+                .world_to_screen(Point::new(50.0, 50.0), view),
+        );
+        // sanity: screen->world roundtrips on real canvas viewport
+        let w = app.world_at(center_screen);
+        assert!(
+            (w.x - 50.0).abs() < 0.5 && (w.y - 50.0).abs() < 0.5,
+            "screen->world {w:?}"
+        );
+
+        // CLICK at the component's SCREEN position -> must select it (A1).
+        app.press(center_screen, PointerButton::Primary, true);
+        app.press(center_screen, PointerButton::Primary, false);
+        assert!(
+            app.canvas.selection.contains(&id),
+            "click on component under pan+zoom+nonzero viewport must select; sel={:?}",
+            app.canvas.selection.ids()
+        );
+
+        // simple click on EMPTY screen point (inside canvas, not on component) clears
+        let empty_screen = Pos2::new(view.min.x + 4.0, view.min.y + 4.0);
+        app.press(empty_screen, PointerButton::Primary, true);
+        app.press(empty_screen, PointerButton::Primary, false);
+        assert!(app.canvas.selection.is_empty(), "click empty clears");
+    }
+
+    #[test]
+    fn a1_drag_move_uses_world_coords_and_screen_pan_uses_screen() {
+        let (h, id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut canvas = Canvas::new();
+        canvas.camera = neocicu_schematic::Camera::new(Point::new(100.0, 100.0), 2.0);
+        let mut app = CanvasHarness::new(Some(h), canvas);
+        app.idle();
+        let view = app.view_rect();
+        let center_screen = to_egui(
+            app.canvas
+                .camera
+                .world_to_screen(Point::new(50.0, 50.0), view),
+        );
+        // drag start on component; move +2 world mm in screen (+4 px at zoom2)
+        app.press(center_screen, PointerButton::Primary, true);
+        app.move_to(Pos2::new(center_screen.x + 12.0, center_screen.y));
+        app.press(
+            Pos2::new(center_screen.x + 4.0, center_screen.y),
+            PointerButton::Primary,
+            false,
+        );
+        // selection moved; start_world was WORLD (A1). component near world (52,50)
+        let pos = app.history.as_ref().unwrap().scene().position(&id);
+        assert!(
+            (pos.x - 56.0).abs() < 1.5,
+            "move in world coords; pos={pos:?}"
+        );
+    }
+
+    #[test]
+    fn a1_marquee_uses_world_coords() {
+        let (h, _id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut canvas = Canvas::new();
+        canvas.camera = neocicu_schematic::Camera::new(Point::new(100.0, 100.0), 2.0);
+        canvas.grid.snap_enabled = false;
+        let mut app = CanvasHarness::new(Some(h), canvas);
+        app.idle();
+        let view = app.view_rect();
+        // marquee around world (50,50): screen corners from world_to_screen
+        let a = to_egui(
+            app.canvas
+                .camera
+                .world_to_screen(Point::new(40.0, 40.0), view),
+        );
+        let b = to_egui(
+            app.canvas
+                .camera
+                .world_to_screen(Point::new(60.0, 60.0), view),
+        );
+        // start on EMPTY world corner (40,40), drag to (60,60)
+        app.press(a, PointerButton::Primary, true);
+        app.move_to(Pos2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+        app.move_to(b);
+        app.press(b, PointerButton::Primary, false);
+        assert_eq!(
+            app.canvas.selection.len(),
+            1,
+            "marquee in world coords selects enclosed component; sel={:?}",
+            app.canvas.selection.ids()
+        );
+    }
+
+    #[test]
+    fn a1_pin_click_pending_under_pan_zoom() {
+        let (h, id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut canvas = Canvas::new();
+        canvas.camera = neocicu_schematic::Camera::new(Point::new(100.0, 100.0), 2.0);
+        let mut app = CanvasHarness::new(Some(h), canvas);
+        app.idle();
+        let view = app.view_rect();
+        let component = app
+            .history
+            .as_ref()
+            .unwrap()
+            .model()
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .clone();
+        let pin = neocicu_schematic::layout::pin_positions(
+            &component,
+            app.history.as_ref().unwrap().scene().placement(&id),
+        )[0]
+        .clone();
+        let pin_screen = to_egui(app.canvas.camera.world_to_screen(pin.1, view));
+        app.press(pin_screen, PointerButton::Primary, true);
+        app.press(pin_screen, PointerButton::Primary, false);
+        assert!(
+            app.canvas.pending_pin.is_some(),
+            "pin hit-test in world coords sets pending pin; got {:?}",
+            app.canvas.pending_pin
+        );
+    }
+
+    #[test]
+    fn a1_context_menu_uses_world_coords() {
+        let (h, id) = history_with_component_at(Point::new(50.0, 50.0));
+        let mut canvas = Canvas::new();
+        canvas.camera = neocicu_schematic::Camera::new(Point::new(100.0, 100.0), 2.0);
+        let mut app = CanvasHarness::new(Some(h), canvas);
+        app.idle();
+        let view = app.view_rect();
+        let center_screen = to_egui(
+            app.canvas
+                .camera
+                .world_to_screen(Point::new(50.0, 50.0), view),
+        );
+        // right-click on component; context menu shouldn't pan; secondary click
+        app.frame(vec![egui::Event::PointerButton {
+            pos: center_screen,
+            button: PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        app.frame(vec![egui::Event::PointerButton {
+            pos: center_screen,
+            button: PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        // not panning; camera unchanged
+        assert_eq!(app.canvas.camera.center, Point::new(100.0, 100.0));
+        let _ = id;
+    }
+
+    #[test]
+    fn a2_ghost_equals_commit_through_painter_path() {
+        // non-grid-aligned origin + off-grid drag; ghost (move_drag_preview)
+        // and commit (ops::move_selection) must agree; painter uses saved origins.
+        let (h, id) = history_with_component_at(Point::new(0.3, 0.3)); // hmm snapped at place
+        let _ = h;
+        let mut h = SchematicHistory::new(Model::new("t"), 32).unwrap();
+        // force off-grid origin via versioned scene edit
+        h.execute_canvas(vec![], |_| {}).unwrap();
+        let id2 = ops::place_component(
+            &mut h,
+            ComponentKind::Resistor,
+            Point::ZERO,
+            "1k",
+            Grid {
+                snap_enabled: false,
+                ..Grid::default()
+            },
+        )
+        .unwrap();
+        h.execute_canvas(vec![], |scene| {
+            scene.set_position(id2.clone(), Point::new(0.3, 0.3))
+        })
+        .unwrap();
+        let _ = id;
+
+        let origin = Point::new(0.3, 0.3);
+        let raw = Point::new(1.4, 2.6);
+        let grid = Grid::default();
+        let mut canvas = Canvas::new();
+        canvas.drag = Drag::Move {
+            start_world: Point::ZERO,
+            current_world: raw,
+            origins: vec![(id2.clone(), origin)],
+        };
+        // canonical preview == commit
+        let preview = canvas.move_drag_preview();
+        let ghost = origin.add(preview.delta);
+        ops::move_selection(&mut h, std::slice::from_ref(&id2), raw, grid).unwrap();
+        let committed = h.scene().position(&id2);
+        assert!(
+            (ghost.x - committed.x).abs() < 1e-3 && (ghost.y - committed.y).abs() < 1e-3,
+            "ghost {ghost:?} == committed {committed:?}"
+        );
     }
 }

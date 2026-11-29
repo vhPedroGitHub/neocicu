@@ -123,15 +123,24 @@ impl Camera {
     /// Fit `content` inside `viewport` with `padding_px` screen padding,
     /// centring content. Empty content resets the camera.
     pub fn fit_to_content(&mut self, content: Rect, viewport: Rect, padding_px: f32) {
-        if content.is_empty() && content.width() == 0.0 && content.height() == 0.0 {
-            // Nothing to fit; keep centre, reset zoom.
+        let content_w = content.width();
+        let content_h = content.height();
+        // empty rect (no content) -> reset zoom, keep centre.
+        if content_w <= 0.0 && content_h <= 0.0 && content.min == content.max {
             self.zoom = RESET_ZOOM;
+            return;
+        }
+        // point rect (zero area at a location) -> centre on point, reset zoom.
+        if content_w <= 0.0 && content_h <= 0.0 {
+            self.zoom = RESET_ZOOM;
+            self.center = content.center();
             return;
         }
         let avail_w = (viewport.width() - padding_px * 2.0).max(1.0);
         let avail_h = (viewport.height() - padding_px * 2.0).max(1.0);
-        let content_w = content.width().max(f32::EPSILON);
-        let content_h = content.height().max(f32::EPSILON);
+        // zero-width OR zero-height content still fits on the other axis.
+        let content_w = content_w.max(f32::EPSILON);
+        let content_h = content_h.max(f32::EPSILON);
         let zoom = (avail_w / content_w).min(avail_h / content_h);
         self.zoom = clamp_zoom(zoom);
         self.center = content.center();

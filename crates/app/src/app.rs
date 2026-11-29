@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dock::{self, Panel};
 use crate::organizer::Organizer;
-use crate::schematic_canvas::ActivityLog;
+use crate::schematic_canvas::{self, ActivityLog};
 use neocicu_schematic::Canvas;
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
@@ -145,16 +145,27 @@ impl Shell {
 
     fn undo(&mut self) {
         if self.can_undo() {
-            // The enabled check makes NoUndo unreachable; a failed call stays silent.
-            let _ = self.history.as_mut().expect("checked above").undo();
+            // `can_undo` gates NoUndo, but surface any error honestly in Activity.
+            if let Err(e) = self.history.as_mut().expect("checked above").undo() {
+                self.push_activity(format!("Undo failed: {e}"));
+            }
             self.sync_canvas_after_history();
         }
     }
 
     fn redo(&mut self) {
         if self.can_redo() {
-            let _ = self.history.as_mut().expect("checked above").redo();
+            if let Err(e) = self.history.as_mut().expect("checked above").redo() {
+                self.push_activity(format!("Redo failed: {e}"));
+            }
             self.sync_canvas_after_history();
+        }
+    }
+
+    fn push_activity(&mut self, message: String) {
+        self.activity.push_back(message);
+        while self.activity.len() > schematic_canvas::ACTIVITY_CAP {
+            self.activity.pop_front();
         }
     }
 

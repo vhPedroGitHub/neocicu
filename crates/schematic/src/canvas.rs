@@ -115,6 +115,9 @@ pub struct Canvas {
     /// `SchematicHistory::scene_version` when `index_cache` was built.
     #[serde(skip, default)]
     pub index_key: u64,
+    /// Last canvas viewport (screen rect); for tests + callers. Runtime-only.
+    #[serde(skip, default)]
+    pub last_viewport: Option<crate::geom::Rect>,
 }
 
 impl Canvas {
@@ -126,9 +129,13 @@ impl Canvas {
     /// Compute snapped move delta for a `Move` drag at `current_world`.
     /// Returns `None` unless a `Move` drag is active.
     #[must_use]
+    /// **Raw-origin** snap variant. For real drag preview use
+    /// [`Canvas::move_drag_preview`] (resulting-origin snap, == commit).
+    /// Kept as canonical `snap::move_delta(None, raw, grid)`; NOT the
+    /// app painter path.
     pub fn move_preview(&self, start_world: Point, current_world: Point) -> SnapPreview {
         let raw = current_world.sub(start_world);
-        let snapped = self.grid.snap_delta(raw);
+        let snapped = crate::snap::move_delta(None, raw, self.grid);
         SnapPreview {
             delta: snapped,
             snapped: snapped != raw,

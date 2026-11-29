@@ -151,12 +151,14 @@ fn representative_sheet(n: usize, seed: u64) -> SchematicHistory {
         model.components.push(component);
     }
     let mut history = SchematicHistory::new(model, 16).expect("valid sheet");
-    {
-        let scene = history.scene_mut();
-        for (i, p) in positions.iter().enumerate() {
-            scene.set_position(neocicu_model::ComponentId::from(format!("c{i}")), *p);
-        }
-    }
+    // scene setup through the versioned `execute_canvas` (no unversioned scene_mut)
+    history
+        .execute_canvas(vec![], |scene| {
+            for (i, p) in positions.iter().enumerate() {
+                scene.set_position(neocicu_model::ComponentId::from(format!("c{i}")), *p);
+            }
+        })
+        .expect("scene setup");
     // fit camera to content once
     history
 }
@@ -241,7 +243,6 @@ impl eframe::App for Bench {
         }
         self.last_frame = Some(now);
 
-        let phase_at_start = self.phase;
         // advance phase
         match self.phase {
             Phase::Warmup => {
@@ -303,7 +304,9 @@ impl eframe::App for Bench {
         let render_start = Instant::now();
         render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity);
         let cpu_ms = render_start.elapsed().as_secs_f32() * 1000.0;
-        self.push_cpu_sample(phase_at_start, cpu_ms);
+        // The scripted gesture and render below use the post-transition phase.
+        // Attribute CPU to that phase, not the phase observed at UI entry.
+        self.push_cpu_sample(self.phase, cpu_ms);
 
         self.frame_in_phase += 1;
 
