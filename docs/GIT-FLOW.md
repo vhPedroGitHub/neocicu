@@ -32,7 +32,11 @@ exception (for example PR #27). `main` must always stay releasable.
 
 See `docs/RELEASING.md`. `vX.Y.Z` tag → CI cross-platform build → GitHub
 Release + portable archives + checksums + SBOM + changelog → **mark tasks done**.
-Signing and installers remain targets (T-801/T-802).
+Portable archives (+ Windows `.zip`), SHA-256 checksums and SBOM are
+produced by `release.yml` for newly tagged releases (T-801);
+signing/notarization remains a target (T-802). Per-OS installers are not
+currently shipped; original T-801 installer acceptance is retained (not done)
+and a smallest-slice proposal is in `docs/PACKAGING-T801.md`.
 
 ## Branch protection (apply once, admin)
 

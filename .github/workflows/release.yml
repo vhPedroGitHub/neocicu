@@ -47,39 +47,43 @@ jobs:
           set -euo pipefail
           cargo build --locked --release --target ${{ matrix.target }} \
             -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+      # Portable archives per platform (T-801). No signing/notarization.
+      # Produces neocicu-<tag>-<name>.tar.gz everywhere; additionally
+      # neocicu-<tag>-<name>.zip on Windows. Verifies binaries + readable
+      # archive. See scripts/package-portable.sh.
       - name: Package
         shell: bash
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          out="dist/neocicu-${tag}-${{ matrix.name }}"
-          mkdir -p "$out"
-          bin_dir="target/${{ matrix.target }}/release"
-          ext=""
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then ext=".exe"; fi
-          cp "$bin_dir/neocicu$ext" "$out/"
-          cp "$bin_dir/neocicu-mcp$ext" "$out/"
-          cp "$bin_dir/neocicu-cli$ext" "$out/"
-          cp LICENSE README.md "$out/"
-          tar -C dist -czf "dist/neocicu-${tag}-${{ matrix.name }}.tar.gz" "neocicu-${tag}-${{ matrix.name }}"
+          name="${{ matrix.name }}"
+          rm -rf dist
+          mkdir -p dist
+          bash scripts/package-portable.sh \
+            "$tag" "$name" "${{ matrix.target }}" "${{ matrix.os }}" \
+            "target/${{ matrix.target }}/release" dist
           ls -la dist
+      # SHA-256 checksums for every artifact produced on this platform, then
+      # verify the manifest we just wrote. See scripts/checksums.sh.
       - name: Checksums
         shell: bash
         run: |
           set -euo pipefail
-          cd dist
-          archive="neocicu-${GITHUB_REF_NAME}-${{ matrix.name }}.tar.gz"
-          if command -v sha256sum >/dev/null; then
-            sha256sum "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
-          else
-            shasum -a 256 "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
+          tag="$GITHUB_REF_NAME"
+          name="${{ matrix.name }}"
+          artifacts=("dist/neocicu-${tag}-${name}.tar.gz")
+          if [ "$name" = "windows-x86_64" ]; then
+            artifacts+=("dist/neocicu-${tag}-${name}.zip")
           fi
-          test -s "SHA256SUMS-${{ matrix.name }}.txt"
+          bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
+          bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
+          test -s "dist/SHA256SUMS-${name}.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: neocicu-${{ matrix.name }}
           path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/SHA256SUMS-*.txt
           if-no-files-found: error
 
@@ -100,26 +104,61 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
+      # Verify every downloaded artifact against its checksums, re-verify
+      # per-platform manifests, then emit a combined SHA256SUMS manifest over
+      # all payload artifacts (incl. SBOM) and verify it. Fails closed.
       - name: Collect artifacts
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-assets
+
           sbom="artifacts/neocicu-sbom/neocicu-rust-sbom.tar.gz"
+          sbom_sum="artifacts/neocicu-sbom/neocicu-rust-sbom.tar.gz.sha256"
           test -s "$sbom"
+          tar -tzf "$sbom" >/dev/null
+          # Verify the downloaded SBOM against the checksum generated upstream
+          # before artifact upload (supply-chain.yml), when available.
+          test -s "$sbom_sum"
+          bash scripts/verify-checksums.sh "$(dirname "$sbom")" "$(basename "$sbom_sum")"
           cp "$sbom" release-assets/
+
+          payloads=("release-assets/neocicu-rust-sbom.tar.gz")
+
           for platform in linux-x86_64 windows-x86_64 macos-aarch64 macos-x86_64; do
             archive="neocicu-${GITHUB_REF_NAME}-${platform}.tar.gz"
             checksum="SHA256SUMS-${platform}.txt"
             dir="artifacts/neocicu-${platform}"
             test -s "$dir/$archive"
             test -s "$dir/$checksum"
-            # Require exactly one entry, for the expected archive.
-            [[ $(wc -l < "$dir/$checksum") -eq 1 ]]
-            grep -Eq "^[0-9a-fA-F]{64} [ *]${archive//./\\.}$" "$dir/$checksum"
-            (cd "$dir" && sha256sum --check "$checksum")
-            cp "$dir/$archive" "$dir/$checksum" release-assets/
+            tar -tzf "$dir/$archive" >/dev/null
+            # Archive payload expected exactly on this platform.
+            expected=("$archive")
+            zip="neocicu-${GITHUB_REF_NAME}-${platform}.zip"
+            if [ "$platform" = "windows-x86_64" ]; then
+              test -s "$dir/$zip"
+              # Validate ZIP integrity, not just existence.
+              bash scripts/verify-zip.sh "$dir/$zip"
+              expected+=("$zip")
+            fi
+            # Require the downloaded per-platform manifest to list EXACTLY the
+            # expected file set (no missing/extra) BEFORE regenerating checksums.
+            bash scripts/assert-checksum-file-set.sh "$dir" "$checksum" "${expected[@]}"
+            # Re-verify hashes against the downloaded artifacts.
+            bash scripts/verify-checksums.sh "$dir" "$checksum"
+            cp "$dir/$archive" release-assets/
+            payloads+=("release-assets/$archive")
+            cp "$dir/$checksum" release-assets/
+            if [ "$platform" = "windows-x86_64" ]; then
+              cp "$dir/$zip" release-assets/
+              payloads+=("release-assets/$zip")
+            fi
           done
+
+          bash scripts/checksums.sh release-assets/SHA256SUMS "${payloads[@]}"
+          bash scripts/verify-checksums.sh release-assets SHA256SUMS
+
+          ls -la release-assets
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -149,5 +188,7 @@ jobs:
           commit-message: "chore(tasks): mark tasks done for ${{ github.ref_name }}"
           add-paths: tasks/
 
-  # NOTE: signing + notarization (T-802), real packaging (T-801), auto-update
-  # (T-803) are follow-up tasks layered onto `release-assets`.
+  # NOTE: no signing/notarization (T-802) or auto-update (T-803); no per-OS
+  # installers (.deb/.rpm/AppImage, .msi/.exe, .dmg/.app, universal macOS).
+  # Portable archives + Windows .zip + SHA-256 checksums + SBOM only (T-801).
+  # Landing downloads wiring is T-804 and not touched here.

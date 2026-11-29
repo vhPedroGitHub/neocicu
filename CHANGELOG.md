@@ -18,8 +18,25 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 - Documentation and landing status reconciled with the merged implementation:
   linear DC, sparse LU, desktop shell, persistence, libraries, history,
   observability and supply-chain checks.
+- Cross-platform packaging hardening (T-801): `scripts/package-portable.sh`,
+  `scripts/checksums.sh`, `scripts/verify-checksums.sh`,
+  `scripts/assert-checksum-file-set.sh`, `scripts/verify-zip.sh`; portable
+  Windows `.zip` in addition to `.tar.gz`; combined `SHA256SUMS` manifest;
+  SHA-256 for every release artifact incl. the CycloneDX SBOM; SBOM verified
+  against an upstream checksum generated before artifact upload; exact
+  expected-file-set check per downloaded platform manifest before regenerating
+  checksums; ZIP integrity validation; reproducible tar metadata where GNU tar
+  is available; artifacts verified before upload and release; non-publishing
+  native `packaging-verify.yml`. `docs/PACKAGING-T801.md`: original installer
+  acceptance retained + smallest real unsigned installer proposal + reusable
+  work on `origin/feature/t-801-platform-packaging`.
 
 ### Changed
+- Release packaging steps moved out of `.github/workflows/release.yml` inline
+  shell into tested `scripts/` (T-801); checksum verification now covers every
+  artifact and re-verifies after download; original installer acceptance
+  retained, not claimed done. No signing, notarization, auto-update or per-OS
+  installers are claimed as shipped.
 - Task board updated: T-010, T-101, T-301 and T-811 are done; T-009 remains
   in progress in the queue pending coordinator acceptance of the re-scoped
   report-only criteria.
