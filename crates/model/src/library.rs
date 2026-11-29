@@ -9,6 +9,12 @@
 //! No numeric device parameters or datasheet values live here. A bundle names
 //! artifacts that other crates interpret. Its optional [`crate::source::SourceSpec`]
 //! carries caller-supplied waveform descriptors, but evaluates none of them.
+//!
+//! T-455 adds a structural [`DeviceDescriptor`] for connectors, switches,
+//! buttons, relays, fuses, TVS, MOV, ESD and breakers. It records the declared
+//! functional class, orientation and resting state of a catalogue entry. It is
+//! metadata for browsing and validation: it is not a SPICE model, does not
+//! describe a transient curve, and implies no simulated electrical behavior.
 
 use std::collections::{btree_map::Entry, BTreeMap};
 
@@ -44,6 +50,12 @@ pub enum Category {
     Power,
     /// Connectors, sockets and terminals.
     Connector,
+    /// Switches and push-buttons.
+    Switch,
+    /// Relays and their contact forms.
+    Relay,
+    /// Fuses, transient suppressors and breakers.
+    Protection,
     /// Anything not covered by a dedicated category, including unknown input.
     #[default]
     #[serde(other)]
@@ -52,13 +64,16 @@ pub enum Category {
 
 impl Category {
     /// All known categories, in stable display order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Passive,
         Self::Semiconductor,
         Self::IntegratedCircuit,
         Self::Microcontroller,
         Self::Power,
         Self::Connector,
+        Self::Switch,
+        Self::Relay,
+        Self::Protection,
         Self::Other,
     ];
 
@@ -71,8 +86,396 @@ impl Category {
             Self::Microcontroller => "microcontroller",
             Self::Power => "power",
             Self::Connector => "connector",
+            Self::Switch => "switch",
+            Self::Relay => "relay",
+            Self::Protection => "protection",
             Self::Other => "other",
         }
+    }
+}
+
+/// Functional class declared by a catalogue entry.
+///
+/// This is the fine-grained counterpart to [`Category`]. It classifies the
+/// *kind of part* a bundle describes without choosing a simulation model or
+/// claiming electrical behavior. Unknown names deserialize to
+/// [`DeviceClass::Other`] so newer catalogues remain readable.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DeviceClass {
+    /// Plug, socket, header, terminal block or similar mating part.
+    Connector,
+    /// Switch; actuation method is not modeled.
+    Switch,
+    /// Push-button; the resting contact form is recorded separately.
+    Button,
+    /// Relay; construction and latching behavior are not modeled.
+    Relay,
+    /// Fuse; resettable overcurrent parts use `breaker` instead.
+    Fuse,
+    /// Transient voltage suppressor diode.
+    Tvs,
+    /// Metal-oxide varistor.
+    Mov,
+    /// ESD protection device or array.
+    Esd,
+    /// Resettable overcurrent breaker.
+    Breaker,
+    /// Unknown class, also the serde fallback for future classes.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl DeviceClass {
+    /// All known classes, in stable display order (excluding the fallback).
+    pub const ALL: [Self; 9] = [
+        Self::Connector,
+        Self::Switch,
+        Self::Button,
+        Self::Relay,
+        Self::Fuse,
+        Self::Tvs,
+        Self::Mov,
+        Self::Esd,
+        Self::Breaker,
+    ];
+
+    /// Stable serde name of this class.
+    pub fn serde_name(self) -> &'static str {
+        match self {
+            Self::Connector => "connector",
+            Self::Switch => "switch",
+            Self::Button => "button",
+            Self::Relay => "relay",
+            Self::Fuse => "fuse",
+            Self::Tvs => "tvs",
+            Self::Mov => "mov",
+            Self::Esd => "esd",
+            Self::Breaker => "breaker",
+            Self::Other => "other",
+        }
+    }
+
+    /// Browsing category implied by this class.
+    ///
+    /// A class introduced by a newer catalogue reads as [`Self::Other`] and
+    /// maps to [`Category::Other`] until the reader knows it.
+    pub fn category(self) -> Category {
+        match self {
+            Self::Connector => Category::Connector,
+            Self::Switch | Self::Button => Category::Switch,
+            Self::Relay => Category::Relay,
+            Self::Fuse | Self::Tvs | Self::Mov | Self::Esd | Self::Breaker => Category::Protection,
+            Self::Other => Category::Other,
+        }
+    }
+
+    /// Whether this class is one of the protection families.
+    pub fn is_protection(self) -> bool {
+        matches!(
+            self,
+            Self::Fuse | Self::Tvs | Self::Mov | Self::Esd | Self::Breaker
+        )
+    }
+
+    /// Declared protection intent of this class, if it has one.
+    ///
+    /// This is a functional label, not a modeled clamp or trip behavior.
+    pub fn protection_function(self) -> Option<ProtectionFunction> {
+        match self {
+            Self::Fuse | Self::Breaker => Some(ProtectionFunction::Overcurrent),
+            Self::Tvs | Self::Mov | Self::Esd => Some(ProtectionFunction::TransientSuppression),
+            Self::Connector | Self::Switch | Self::Button | Self::Relay | Self::Other => None,
+        }
+    }
+}
+
+/// Declared orientation of a catalogue entry.
+///
+/// Only shunt suppression families carry a meaningful orientation. The values
+/// describe how a part is intended to be placed; they do not define an I-V
+/// curve or any simulated conduction direction.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Directionality {
+    /// The part has no declared orientation to record.
+    #[default]
+    NotApplicable,
+    /// The part is intended for one orientation.
+    Unidirectional,
+    /// The part is intended for either orientation.
+    Bidirectional,
+    /// Future orientation, read without interpretation.
+    #[serde(other)]
+    Other,
+}
+
+impl Directionality {
+    /// Stable serde name of this value.
+    pub fn serde_name(self) -> &'static str {
+        match self {
+            Self::NotApplicable => "not_applicable",
+            Self::Unidirectional => "unidirectional",
+            Self::Bidirectional => "bidirectional",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Resting state declared for a switching or protection contact.
+///
+/// `NormallyOpen` / `NormallyClosed` describe the unactuated contact form and
+/// the intact-state conducting path of a fuse or breaker. They are not a
+/// switch event model and do not change with simulation.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum NormalState {
+    /// The part has no contact state to record.
+    #[default]
+    NotApplicable,
+    /// Unactuated contact is open.
+    NormallyOpen,
+    /// Unactuated contact, or an intact fuse/breaker path, is closed.
+    NormallyClosed,
+    /// Future state, read without interpretation.
+    #[serde(other)]
+    Other,
+}
+
+impl NormalState {
+    /// Stable serde name of this value.
+    pub fn serde_name(self) -> &'static str {
+        match self {
+            Self::NotApplicable => "not_applicable",
+            Self::NormallyOpen => "normally_open",
+            Self::NormallyClosed => "normally_closed",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Functional purpose declared for a protection part.
+///
+/// The label records catalog intent only: no trip threshold, energy rating,
+/// clamp voltage or waveform is implied.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProtectionFunction {
+    /// Declared for fuses and breakers.
+    Overcurrent,
+    /// Declared for TVS, MOV and ESD suppressors.
+    TransientSuppression,
+    /// Future function, read without interpretation.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl ProtectionFunction {
+    /// Stable serde name of this function.
+    pub fn serde_name(self) -> &'static str {
+        match self {
+            Self::Overcurrent => "overcurrent",
+            Self::TransientSuppression => "transient_suppression",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Structural description of a connector, switch, relay or protection part.
+///
+/// Every field is declared catalogue metadata. This struct holds no numeric
+/// rating, SPICE deck, curve or simulation result, and its validation is
+/// structural consistency only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceDescriptor {
+    /// Functional class of the part.
+    pub class: DeviceClass,
+    /// Declared orientation, when the class has one.
+    #[serde(default)]
+    pub directionality: Directionality,
+    /// Declared resting contact state, when the class has one.
+    #[serde(default)]
+    pub normal_state: NormalState,
+    /// Declared protection intent, present only for protection classes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<ProtectionFunction>,
+}
+
+impl DeviceDescriptor {
+    /// Descriptor for a class with neutral orientation, state and intent.
+    ///
+    /// Use the family constructors or the `with_*` builders for classes that
+    /// require a declared orientation or contact state.
+    pub fn new(class: DeviceClass) -> Self {
+        Self {
+            class,
+            directionality: Directionality::NotApplicable,
+            normal_state: NormalState::NotApplicable,
+            protection: class.protection_function(),
+        }
+    }
+
+    /// Connector descriptor.
+    pub fn connector() -> Self {
+        Self::new(DeviceClass::Connector)
+    }
+
+    /// Switch descriptor with its unactuated contact form.
+    pub fn switch(normal_state: NormalState) -> Self {
+        Self::new(DeviceClass::Switch).with_normal_state(normal_state)
+    }
+
+    /// Push-button descriptor with its unactuated contact form.
+    pub fn button(normal_state: NormalState) -> Self {
+        Self::new(DeviceClass::Button).with_normal_state(normal_state)
+    }
+
+    /// Relay descriptor with its unenergized contact form.
+    pub fn relay(normal_state: NormalState) -> Self {
+        Self::new(DeviceClass::Relay).with_normal_state(normal_state)
+    }
+
+    /// Fuse descriptor with an intact, closed conducting path.
+    pub fn fuse() -> Self {
+        Self::new(DeviceClass::Fuse).with_normal_state(NormalState::NormallyClosed)
+    }
+
+    /// TVS diode descriptor with its declared orientation.
+    pub fn tvs(directionality: Directionality) -> Self {
+        Self::new(DeviceClass::Tvs).with_directionality(directionality)
+    }
+
+    /// MOV descriptor with its declared orientation.
+    pub fn mov(directionality: Directionality) -> Self {
+        Self::new(DeviceClass::Mov).with_directionality(directionality)
+    }
+
+    /// ESD suppressor descriptor with its declared orientation.
+    pub fn esd(directionality: Directionality) -> Self {
+        Self::new(DeviceClass::Esd).with_directionality(directionality)
+    }
+
+    /// Breaker descriptor with its unactuated contact form.
+    pub fn breaker(normal_state: NormalState) -> Self {
+        Self::new(DeviceClass::Breaker).with_normal_state(normal_state)
+    }
+
+    /// Builder: set the declared orientation.
+    pub fn with_directionality(mut self, directionality: Directionality) -> Self {
+        self.directionality = directionality;
+        self
+    }
+
+    /// Builder: set the declared resting contact state.
+    pub fn with_normal_state(mut self, normal_state: NormalState) -> Self {
+        self.normal_state = normal_state;
+        self
+    }
+
+    /// Builder: set the declared protection intent.
+    pub fn with_protection(mut self, protection: ProtectionFunction) -> Self {
+        self.protection = Some(protection);
+        self
+    }
+
+    /// Check structural consistency of the declared metadata.
+    ///
+    /// This never resolves an asset or asserts electrical behavior. An unknown
+    /// class is accepted without semantic checks so a future catalogue can be
+    /// read by this version.
+    ///
+    /// # Errors
+    /// [`ValidationError::InvalidField`] when a known class declares an
+    /// impossible orientation, contact state or protection intent.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if self.class == DeviceClass::Other {
+            return Ok(());
+        }
+
+        let expected = self.class.protection_function();
+        let found = self.protection.unwrap_or(ProtectionFunction::Other);
+        let wrong_function = found != ProtectionFunction::Other && Some(found) != expected;
+        if wrong_function {
+            return Err(ValidationError::InvalidField {
+                field: "device.protection".into(),
+                reason: format!(
+                    "class {} declares protection {}, expected {}",
+                    self.class.serde_name(),
+                    found.serde_name(),
+                    expected.map_or("none", ProtectionFunction::serde_name),
+                ),
+            });
+        }
+        // A protection class must declare its intended function. `Other` is
+        // tolerated only as the forward-compatible fallback for future names.
+        if expected.is_some() && self.protection.is_none() {
+            return Err(ValidationError::InvalidField {
+                field: "device.protection".into(),
+                reason: format!(
+                    "class {} requires a declared protection function",
+                    self.class.serde_name()
+                ),
+            });
+        }
+
+        let directional = matches!(
+            self.class,
+            DeviceClass::Tvs | DeviceClass::Mov | DeviceClass::Esd
+        );
+        let directionality_known = matches!(
+            self.directionality,
+            Directionality::Unidirectional | Directionality::Bidirectional
+        );
+        if directional != directionality_known
+            && !matches!(self.directionality, Directionality::Other)
+        {
+            return Err(ValidationError::InvalidField {
+                field: "device.directionality".into(),
+                reason: format!(
+                    "class {} cannot declare directionality {}",
+                    self.class.serde_name(),
+                    self.directionality.serde_name()
+                ),
+            });
+        }
+
+        let contact = matches!(
+            self.class,
+            DeviceClass::Switch
+                | DeviceClass::Button
+                | DeviceClass::Relay
+                | DeviceClass::Fuse
+                | DeviceClass::Breaker
+        );
+        let state_known = matches!(
+            self.normal_state,
+            NormalState::NormallyOpen | NormalState::NormallyClosed
+        );
+        if contact != state_known && !matches!(self.normal_state, NormalState::Other) {
+            return Err(ValidationError::InvalidField {
+                field: "device.normal_state".into(),
+                reason: format!(
+                    "class {} cannot declare normal state {}",
+                    self.class.serde_name(),
+                    self.normal_state.serde_name()
+                ),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -80,7 +483,9 @@ impl From<ComponentKind> for Category {
     /// Default browsing category for a placed component kind.
     ///
     /// This is a presentation aid. A [`Bundle`] carries its own category and
-    /// is the authority for library browsing.
+    /// is the authority for library browsing. Switch, relay and protection
+    /// categories come from a bundle's [`DeviceDescriptor`]; the placed
+    /// component vocabulary has no dedicated kind for them yet.
     fn from(kind: ComponentKind) -> Self {
         match kind {
             ComponentKind::Resistor | ComponentKind::Capacitor | ComponentKind::Inductor => {
@@ -185,6 +590,10 @@ pub struct Bundle {
     /// Datasheets, application notes and other documentation.
     #[serde(default)]
     pub documentation: Vec<DocumentationRef>,
+    /// Optional functional description for connector, switching and
+    /// protection parts. Stores metadata only, never electrical parameters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceDescriptor>,
 }
 
 impl Bundle {
@@ -208,6 +617,7 @@ impl Bundle {
             resources_3d: Vec::new(),
             spice: Vec::new(),
             documentation: Vec::new(),
+            device: None,
         }
     }
 
@@ -265,6 +675,12 @@ impl Bundle {
         self
     }
 
+    /// Builder: describe the part's functional class and declared semantics.
+    pub fn with_device(mut self, device: DeviceDescriptor) -> Self {
+        self.device = Some(device);
+        self
+    }
+
     /// Lowercased text matched by [`Bundle::matches`].
     ///
     /// Includes metadata, reference names and source descriptor terms, never
@@ -301,6 +717,14 @@ impl Bundle {
         for document in &self.documentation {
             push_reference(&mut parts, &document.name, document.library.as_deref());
         }
+        if let Some(device) = &self.device {
+            parts.push(device.class.serde_name().to_string());
+            parts.push(device.directionality.serde_name().to_string());
+            parts.push(device.normal_state.serde_name().to_string());
+            if let Some(function) = device.protection {
+                parts.push(function.serde_name().to_string());
+            }
+        }
         parts.join(" ").to_lowercase()
     }
 
@@ -323,7 +747,9 @@ impl Bundle {
     /// # Errors
     /// Returns the first [`ValidationError`] encountered: blank required
     /// fields, blank keywords, malformed references, an invalid source
-    /// descriptor, or a non-SPICE entry in [`Bundle::spice`].
+    /// descriptor, a non-SPICE entry in [`Bundle::spice`], inconsistent
+    /// [`Bundle::device`] semantics, or a category that disagrees with the
+    /// declared device class.
     pub fn validate(&self) -> Result<(), ValidationError> {
         validate_non_empty("id", "bundle", &self.id)?;
         if self.id.chars().any(char::is_whitespace) {
@@ -364,6 +790,21 @@ impl Bundle {
         }
         for (index, document) in self.documentation.iter().enumerate() {
             document.validate(&format!("documentation[{index}]"))?;
+        }
+        if let Some(device) = &self.device {
+            device.validate()?;
+            let expected = device.class.category();
+            if expected != Category::Other && self.category != expected {
+                return Err(ValidationError::InvalidField {
+                    field: "category".into(),
+                    reason: format!(
+                        "device class {} belongs in category {}, not {}",
+                        device.class.serde_name(),
+                        expected.serde_name(),
+                        self.category.serde_name()
+                    ),
+                });
+            }
         }
         Ok(())
     }
@@ -516,6 +957,21 @@ impl ComponentLibrary {
             .collect()
     }
 
+    /// Bundles declaring a device class, ordered by id.
+    ///
+    /// Bundles without a [`DeviceDescriptor`] are not included. Unknown
+    /// classes match [`DeviceClass::Other`].
+    pub fn in_class(&self, class: DeviceClass) -> Vec<&Bundle> {
+        self.bundles
+            .values()
+            .filter(|bundle| {
+                bundle
+                    .device
+                    .as_ref()
+                    .is_some_and(|device| device.class == class)
+            })
+            .collect()
+    }
     /// Bundles matching a query, ordered by id.
     pub fn search(&self, query: &SearchQuery) -> Vec<&Bundle> {
         self.bundles
