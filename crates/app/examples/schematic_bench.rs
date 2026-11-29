@@ -1,0 +1,419 @@
+//! Reproducible release-mode GUI/GPU benchmark for the T-201 schematic canvas.
+//!
+//! Builds a representative seeded sheet, runs scripted **pan / zoom / drag**
+//! phases through the real `Panel::Workspace` renderer (`render_workspace`)
+//! on the native eframe/wgpu backend, measures per-frame time
+//! (`egui::InputState::stable_dt`, wall-clock between frames) and reports
+//! **p50 / p95 / p99** milliseconds + mean + FPS. Output JSON to stdout and
+//! `--out <path>` (default `schematic_bench.json`).
+//!
+//! Run (NOT done in CI; needs a display + GPU; does not steal input):
+//!
+//! ```sh
+//! cargo run --release -p neocicu-app --example schematic_bench -- \
+//!     --components 5000 --frames-per-phase 600 --warmup 60 --out bench.json
+//! ```
+//!
+//! See `docs/benchmarks/T-201-schematic-canvas-60fps.md`. **No headless-as-GPU
+//! claims**: this measures the real egui+wgpu window on the host hardware.
+//! 60fps target = p95 frame_ms <= ~16.6 (and ideally p99 <= ~16.6).
+//!
+//! Scripted phases (no real user input required; camera/drag driven
+//! deterministically; still renders real GPU output each frame):
+//!   1. warmup   2. PAN   3. ZOOM (to-cursor)   4. DRAG (rubber-band move)
+
+use std::collections::VecDeque;
+use std::time::Instant;
+
+use eframe::egui;
+use neocicu_app::schematic_canvas::{render_workspace, ActivityLog};
+use neocicu_model::{Component, ComponentKind, Model};
+use neocicu_schematic::{layout::default_pins, Canvas, Drag, Point, SchematicHistory};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    Warmup,
+    Pan,
+    Zoom,
+    Drag,
+    Done,
+}
+
+impl Phase {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Warmup => "warmup",
+            Self::Pan => "pan",
+            Self::Zoom => "zoom",
+            Self::Drag => "drag",
+            Self::Done => "done",
+        }
+    }
+}
+
+struct Bench {
+    history: Option<SchematicHistory>,
+    canvas: Canvas,
+    activity: ActivityLog,
+    components: usize,
+    frames_per_phase: usize,
+    warmup: usize,
+    phase: Phase,
+    frame_in_phase: usize,
+    /// per-phase samples (ms).
+    samples: Vec<f32>,
+    pan_samples: Vec<f32>,
+    zoom_samples: Vec<f32>,
+    drag_samples: Vec<f32>,
+    /// CPU time spent inside `render_workspace` per frame (excl. GPU+present+vsync).
+    cpu_pan: Vec<f32>,
+    cpu_zoom: Vec<f32>,
+    cpu_drag: Vec<f32>,
+    cpu_all: Vec<f32>,
+    last_frame: Option<Instant>,
+    out_path: String,
+    reported: bool,
+    seed: u64,
+    drag_origin: Point,
+    /// captured real GPU adapter info (name/backend/type/driver).
+    adapter: Option<String>,
+}
+
+impl Bench {
+    fn push_sample(&mut self, ms: f32) {
+        // Warmup frames are NOT counted in any reported statistic.
+        if self.phase == Phase::Warmup {
+            return;
+        }
+        match self.phase {
+            Phase::Pan => self.pan_samples.push(ms),
+            Phase::Zoom => self.zoom_samples.push(ms),
+            Phase::Drag => self.drag_samples.push(ms),
+            _ => {}
+        }
+        self.samples.push(ms);
+    }
+}
+
+/// Deterministic seeded grid placement. No RNG dep; xorshift.
+fn seeded(seed: u64) -> impl FnMut() -> f32 {
+    let mut s = seed | 1;
+    move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s % 10_000) as f32) / 10_000.0
+    }
+}
+
+fn kind_for(i: usize) -> ComponentKind {
+    match i % 6 {
+        0 => ComponentKind::Resistor,
+        1 => ComponentKind::Capacitor,
+        2 => ComponentKind::Inductor,
+        3 => ComponentKind::Diode,
+        4 => ComponentKind::VoltageSource,
+        _ => ComponentKind::Other,
+    }
+}
+
+/// Representative sheet: `n` components on a grid + jitter, mixed kinds,
+/// default placeholder pins, stable ids/references. No electrical semantics.
+fn representative_sheet(n: usize, seed: u64) -> SchematicHistory {
+    let mut model = Model::new("bench-sheet");
+    let cols = ((n as f32).sqrt().ceil() as usize).max(1);
+    let mut rng = seeded(seed);
+    let mut positions = Vec::with_capacity(n);
+    for i in 0..n {
+        let kind = kind_for(i);
+        let letter = match kind {
+            ComponentKind::Resistor => "R",
+            ComponentKind::Capacitor => "C",
+            ComponentKind::Inductor => "L",
+            ComponentKind::Diode => "D",
+            ComponentKind::VoltageSource => "V",
+            _ => "X",
+        };
+        let reference = format!("{letter}{i}");
+        let id = format!("c{i}");
+        let component = Component::new(reference, kind, "1k")
+            .with_id(id)
+            .with_pins(default_pins(kind));
+        let col = i % cols;
+        let row = i / cols;
+        let spacing = 14.0;
+        let jx = rng() * 2.0 - 1.0;
+        let jy = rng() * 2.0 - 1.0;
+        positions.push(Point::new(
+            col as f32 * spacing + jx,
+            row as f32 * spacing + jy,
+        ));
+        model.components.push(component);
+    }
+    let mut history = SchematicHistory::new(model, 16).expect("valid sheet");
+    {
+        let scene = history.scene_mut();
+        for (i, p) in positions.iter().enumerate() {
+            scene.set_position(neocicu_model::ComponentId::from(format!("c{i}")), *p);
+        }
+    }
+    // fit camera to content once
+    history
+}
+
+fn cpu_report(b: &Bench) -> String {
+    let mut out = String::from("{\"kind\":\"cpu_render_ms\",\"note\":\"CPU inside render_workspace; frame interval also includes GPU submit/present + compositor/vsync pacing\"");
+    out.push_str(&format!(",\"all\":{}", stats(&b.cpu_all).to_json()));
+    out.push_str(&format!(",\"pan\":{}", stats(&b.cpu_pan).to_json()));
+    out.push_str(&format!(",\"zoom\":{}", stats(&b.cpu_zoom).to_json()));
+    out.push_str(&format!(",\"drag\":{}", stats(&b.cpu_drag).to_json()));
+    out.push('}');
+    out
+}
+
+fn percentile(sorted: &[f32], p: f32) -> f32 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((p / 100.0) * (sorted.len() as f32 - 1.0)).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
+
+fn stats(samples: &[f32]) -> serde_json_shim::Stats {
+    let mut s = samples.to_vec();
+    s.sort_by(f32::total_cmp);
+    let n = s.len();
+    let sum: f32 = s.iter().sum();
+    let mean = if n > 0 { sum / n as f32 } else { 0.0 };
+    serde_json_shim::Stats {
+        n,
+        mean_ms: mean,
+        p50_ms: percentile(&s, 50.0),
+        p95_ms: percentile(&s, 95.0),
+        p99_ms: percentile(&s, 99.0),
+        max_ms: s.last().copied().unwrap_or(0.0),
+        fps_mean: if mean > 0.0 { 1000.0 / mean } else { 0.0 },
+    }
+}
+
+/// Tiny local JSON emitter (no extra dep needed in example).
+mod serde_json_shim {
+    #[derive(Debug)]
+    pub struct Stats {
+        pub n: usize,
+        pub mean_ms: f32,
+        pub p50_ms: f32,
+        pub p95_ms: f32,
+        pub p99_ms: f32,
+        pub max_ms: f32,
+        pub fps_mean: f32,
+    }
+    impl Stats {
+        pub fn to_json(&self) -> String {
+            format!(
+                "{{\"n\":{},\"mean_ms\":{:.4},\"p50_ms\":{:.4},\"p95_ms\":{:.4},\"p99_ms\":{:.4},\"max_ms\":{:.4},\"fps_mean\":{:.3}}}",
+                self.n, self.mean_ms, self.p50_ms, self.p95_ms, self.p99_ms, self.max_ms, self.fps_mean
+            )
+        }
+    }
+}
+
+impl eframe::App for Bench {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // confirm selected GPU adapter once (real backend, not assumed)
+        if self.adapter.is_none() {
+            self.adapter = frame.wgpu_render_state().map(|rs| {
+                let i = rs.adapter.get_info();
+                format!(
+                    "name={} backend={:?} device_type={:?} driver={} driver_info={} vendor=0x{:x} device=0x{:x}",
+                    i.name, i.backend, i.device_type, i.driver, i.driver_info, i.vendor, i.device
+                )
+            });
+            if let Some(a) = &self.adapter {
+                eprintln!("[schematic_bench] GPU adapter: {a}");
+            }
+        }
+        // frame timing
+        let now = Instant::now();
+        if let Some(prev) = self.last_frame {
+            let ms = now.duration_since(prev).as_secs_f32() * 1000.0;
+            self.push_sample(ms);
+        }
+        self.last_frame = Some(now);
+
+        let phase_at_start = self.phase;
+        // advance phase
+        match self.phase {
+            Phase::Warmup => {
+                if self.frame_in_phase >= self.warmup {
+                    self.phase = Phase::Pan;
+                    self.frame_in_phase = 0;
+                }
+            }
+            Phase::Pan | Phase::Zoom | Phase::Drag => {
+                if self.frame_in_phase >= self.frames_per_phase {
+                    self.phase = match self.phase {
+                        Phase::Pan => Phase::Zoom,
+                        Phase::Zoom => Phase::Drag,
+                        Phase::Drag => Phase::Done,
+                        _ => Phase::Done,
+                    };
+                    self.frame_in_phase = 0;
+                }
+            }
+            Phase::Done => {}
+        }
+
+        let viewport = ui.ctx().content_rect();
+        let world_center = Point::new(viewport.center().x, viewport.center().y);
+        let screen_rect = neocicu_schematic::Rect::from_corners(
+            Point::new(viewport.min.x, viewport.min.y),
+            Point::new(viewport.max.x, viewport.max.y),
+        );
+
+        // scripted deterministic gestures
+        match self.phase {
+            Phase::Pan => {
+                let t = self.frame_in_phase as f32;
+                self.canvas
+                    .camera
+                    .pan_by_screen(Point::new(1.5 * (t * 0.1).sin(), 1.0 * (t * 0.07).cos()));
+            }
+            Phase::Zoom => {
+                let t = self.frame_in_phase as f32;
+                let factor = 1.0 + 0.01 * (t * 0.05).sin();
+                self.canvas
+                    .camera
+                    .zoom_to_cursor(world_center, factor, screen_rect);
+            }
+            Phase::Drag => {
+                let t = self.frame_in_phase as f32;
+                // rubber-band move of first component (ghost only; no commit)
+                let origin = self.drag_origin;
+                self.canvas.drag = Drag::Move {
+                    start_world: origin,
+                    current_world: origin
+                        .add(Point::new(3.0 * (t * 0.03).sin(), 3.0 * (t * 0.03).cos())),
+                    origins: vec![(neocicu_model::ComponentId::from("c0"), origin)],
+                };
+            }
+            _ => {}
+        }
+
+        let render_start = Instant::now();
+        render_workspace(ui, &mut self.history, &mut self.canvas, &mut self.activity);
+        let cpu_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+        self.push_cpu_sample(phase_at_start, cpu_ms);
+
+        self.frame_in_phase += 1;
+
+        if self.phase == Phase::Done && !self.reported {
+            self.reported = true;
+            let report = format!(
+                "{{\"components\":{},\"frames_per_phase\":{},\"warmup\":{},\"seed\":{},\"backend\":\"eframe/wgpu (native)\",\"gpu\":\"{}\",\"phase\":\"{}\",\"all\":{},\"pan\":{},\"zoom\":{},\"drag\":{},\"target_frame_ms\":16.667,\"notes\":\"render timing only; p95/p99 wall-clock per frame; NOT a headless-as-GPU claim; GPU adapter recorded; see CPU split + pacing\"}}",
+                self.components,
+                self.frames_per_phase,
+                self.warmup,
+                self.seed,
+                self.adapter.clone().unwrap_or_else(|| "unknown".into()),
+                self.phase.label(),
+                stats(&self.samples).to_json(),
+                stats(&self.pan_samples).to_json(),
+                stats(&self.zoom_samples).to_json(),
+                stats(&self.drag_samples).to_json(),
+            );
+            // split CPU render vs frame-interval (compositor pacing + GPU + present)
+            println!("{report}");
+            let _ = std::fs::write(&self.out_path, &report);
+            let cpu = cpu_report(self);
+            println!("{cpu}");
+            let _ = std::fs::write(
+                format!("{}.cpu.json", self.out_path.trim_end_matches(".json")),
+                &cpu,
+            );
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+
+        // keep rendering
+        ui.ctx().request_repaint();
+    }
+}
+
+impl Bench {
+    fn push_cpu_sample(&mut self, phase: Phase, ms: f32) {
+        if phase == Phase::Warmup {
+            return;
+        }
+        match phase {
+            Phase::Pan => self.cpu_pan.push(ms),
+            Phase::Zoom => self.cpu_zoom.push(ms),
+            Phase::Drag => self.cpu_drag.push(ms),
+            _ => {}
+        }
+        self.cpu_all.push(ms);
+    }
+}
+
+fn arg_usize(args: &[String], name: &str, default: usize) -> usize {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+fn arg_string(args: &[String], name: &str, default: &str) -> String {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_else(|| default.to_string())
+}
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().collect();
+    let components = arg_usize(&args, "--components", 5000);
+    let frames_per_phase = arg_usize(&args, "--frames-per-phase", 600);
+    let warmup = arg_usize(&args, "--warmup", 60);
+    let out_path = arg_string(&args, "--out", "schematic_bench.json");
+    let seed = arg_usize(&args, "--seed", 0x5EED) as u64;
+
+    let native_options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 800.0])
+            .with_title("Neocicu schematic bench"),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "schematic_bench",
+        native_options,
+        Box::new(move |_cc| {
+            Ok(Box::new(Bench {
+                history: Some(representative_sheet(components, seed)),
+                canvas: Canvas::new(),
+                activity: VecDeque::new(),
+                components,
+                frames_per_phase,
+                warmup,
+                phase: Phase::Warmup,
+                frame_in_phase: 0,
+                samples: Vec::new(),
+                pan_samples: Vec::new(),
+                zoom_samples: Vec::new(),
+                drag_samples: Vec::new(),
+                cpu_pan: Vec::new(),
+                cpu_zoom: Vec::new(),
+                cpu_drag: Vec::new(),
+                cpu_all: Vec::new(),
+                last_frame: None,
+                out_path,
+                reported: false,
+                seed,
+                drag_origin: Point::ZERO,
+                adapter: None,
+            }))
+        }),
+    )
+}

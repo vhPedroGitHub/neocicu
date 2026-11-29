@@ -1736,6 +1736,7 @@ dependencies = [
  "egui_dock",
  "neocicu-model",
  "neocicu-observability",
+ "neocicu-schematic",
  "serde",
  "tracing",
 ]
@@ -1800,6 +1801,8 @@ name = "neocicu-schematic"
 version = "0.1.5"
 dependencies = [
  "neocicu-model",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

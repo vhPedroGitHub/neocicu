@@ -24,7 +24,7 @@ shell, model, linear DC core, persistence, history handlers and diagnostics.
 ## Crates
 
 - **neocicu-model**: components, pins, nets, params, units, expressions; serde-stable; no I/O.
-- **neocicu-schematic**: planned symbols, wiring, hierarchy, ERC, netlist extraction, exports.
+- **neocicu-schematic**: schematic capture over `neocicu-model`. Headless canvas layer (T-201): placement scene, camera, grid/snap, selection, hit-testing, marquee, rubber-band move, copy/paste/duplicate with stable-id remap, align/distribute, cached spatial index, combined undo/redo reusing `neocicu-model` `History`. **No wiring/nets (T-203), no ERC, no symbol library, no hierarchy, no electrical changes.** Wiring, ERC, symbol library, hierarchy and exports remain planned.
 - **neocicu-sim-core**: currently deterministic linear DC MNA (dense/sparse LU);
   mixed-signal real-time engine is the target architecture.
 - **neocicu-persistence**: versioned `.ncic` v1, explicit backups, workspaces,
@@ -32,7 +32,7 @@ shell, model, linear DC core, persistence, history handlers and diagnostics.
 - **neocicu-mcu**: planned MCU backend trait + emulator/HIL adapters + peripherals.
 - **neocicu-d3**: planned 3D model, meshes, parametric, PCB 3D and export.
 - **neocicu-app**: egui/eframe desktop shell with docking, persisted layout and theme;
-  schematic editor and probes are not wired yet.
+  schematic canvas in `Panel::Workspace` (T-201); probes not wired yet.
 - **neocicu-mcp-server**: scaffold plus transport-independent history handlers;
   real stdio/HTTP MCP is T-401.
 - **neocicu-cli**: scaffold with local diagnostics; real subcommands need T-402.
@@ -54,8 +54,11 @@ Determinism remains a hard rule for all future solvers.
 ## Rendering (egui + wgpu)
 
 Current: the `neocicu-app` shell uses eframe/egui with native wgpu backends for
-windows, panels, persisted layout and theming. There is no schematic canvas,
-waveform view or 3D viewport yet.
+windows, panels, persisted layout and theming. `Panel::Workspace` hosts the
+schematic canvas (T-201): egui `Painter` rendering with grid, snap,
+multi-select, marquee, rubber-band, context menus, keyboard shortcuts,
+align/distribute, undo/redo, dark+light, a11y basics; no wiring (T-203).
+No waveform view or 3D viewport yet.
 
 Target: CPU layout (egui) plus a GPU (wgpu) 2D schematic canvas and 3D viewport,
 with custom pipelines for schematics, waveforms and 3D. The headless core must

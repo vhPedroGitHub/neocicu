@@ -8,6 +8,7 @@
 mod app;
 mod dock;
 mod organizer;
+mod schematic_canvas;
 
 fn main() -> std::process::ExitCode {
     neocicu_observability::install_panic_hook("neocicu");
