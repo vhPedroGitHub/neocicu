@@ -427,7 +427,7 @@
       "track": "schematic",
       "agent": "schematic",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-101",
         "T-110"
@@ -601,7 +601,7 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-301"
       ],
@@ -751,7 +751,7 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-301"
       ],
@@ -990,7 +990,7 @@
       "track": "library",
       "agent": "library",
       "priority": "P1",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-450"
       ],
@@ -1031,7 +1031,7 @@
       "track": "library",
       "agent": "library",
       "priority": "P1",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-450"
       ],

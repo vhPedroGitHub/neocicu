@@ -5,11 +5,27 @@
 
 All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
-## [Unreleased]
+## [0.1.7] - 2026-11-29
 
 ### Added
 - Unsigned Linux amd64 Debian package with computed runtime dependencies and
   native CI package verification (T-801).
+- Interactive schematic canvas with navigation, selection, snap, and editing
+  interactions (T-201).
+- Additive nonlinear DC adapter slice, plus structural source/device and
+  protection descriptors (T-302, T-453, T-455).
+- Project documentation published alongside the landing page on GitHub Pages.
+
+### Notes
+- T-201 remains in progress: the full-shell callback p95/p99 exceeded the
+  16.667 ms frame budget, and no physical scanout test was performed. 60 fps
+  performance is not verified.
+- T-302's nonlinear DC adapter is a limited slice, not complete nonlinear
+  simulation or device-model acceptance. T-453 descriptors do not include the
+  pending waveform evaluator/runtime follow-up; T-455 descriptors are
+  structural and do not constitute protection behavior models.
+
+## [Unreleased]
 
 ## [0.1.6] - 2026-11-29
 
