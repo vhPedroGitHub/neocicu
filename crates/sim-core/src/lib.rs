@@ -5,6 +5,8 @@
 //! transient, AC and mixed-signal analyses are not implemented yet.
 
 pub mod dc;
+#[path = "digital/lib.rs"]
+pub mod digital;
 pub mod nonlinear;
 
 /// Entry point for running simulations.
