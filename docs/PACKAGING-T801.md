@@ -13,7 +13,8 @@ Bounded note. No signing, no notarization, no auto-update, no landing changes
 > - [ ] checksums
 
 **This branch is a hardened portable + integrity slice, not task closure.**
-Checksums are done; **installers per platform are still outstanding.** Nothing
+Checksums are done; **one installer is now produced (Linux amd64 unsigned
+`.deb`); all other per-platform installer formats remain outstanding.** Nothing
 here marks T-801 done. The original acceptance is retained and tracked below.
 
 ## Outputs configured in this workflow (not yet published)
@@ -22,7 +23,11 @@ Per platform `linux-x86_64`, `windows-x86_64`, `macos-aarch64`, `macos-x86_64`:
 portable `.tar.gz`; Windows also `.zip`; `SHA256SUMS-<platform>.txt`;
 combined `SHA256SUMS`; `neocicu-rust-sbom.tar.gz` (CycloneDX 1.5); upstream
 SBOM `.sha256`. **Checksums requirement satisfied.** Windows `.zip` is a
-*portable* archive, **not** an installer. Non-publishing native verification:
+*portable* archive, **not** an installer. **Linux amd64 unsigned `.deb`
+(`scripts/package-deb.sh`, `neocicu_X.Y.Z_amd64.deb`)** is also built, added to
+`SHA256SUMS-linux-x86_64.txt` + combined `SHA256SUMS`, with `Depends` derived
+via `dpkg-shlibdeps`, no maintainer scripts, verified + install-smoke-tested on
+a disposable runner. Non-publishing native verification:
 `.github/workflows/packaging-verify.yml`.
 
 ## Original-format checklist — every original format still outstanding
@@ -30,7 +35,7 @@ SBOM `.sha256`. **Checksums requirement satisfied.** Windows `.zip` is a
 | Platform | Portable | Original installer format | Status |
 |---|---|---|---|
 | Linux x86_64 | `.tar.gz` ✔ shipped | `.AppImage` | **outstanding** |
-| Linux x86_64 | `.tar.gz` ✔ shipped | `.deb` | **outstanding** |
+| Linux amd64 | `.tar.gz` ✔ + **`.deb` ✔ shipped (unsigned, no maintainer scripts)** | `.deb` | **done (slice)** |
 | Linux x86_64 | `.tar.gz` ✔ shipped | `.rpm` | **outstanding** |
 | Windows x86_64 | `.tar.gz` ✔ + `.zip` ✔ (portable) | `.msi` | **outstanding** |
 | Windows x86_64 | `.tar.gz` ✔ + `.zip` ✔ (portable) | `.exe` (NSIS installer) | **outstanding** |
@@ -79,32 +84,60 @@ uses **`codesign --force --sign -` (ad-hoc signing)** on macOS — **not**
 proposal. It needs `rpmbuild`, WiX, `makensis`, network downloads (pinned),
 `lipo`, `hdiutil`, `codesign`. None of this is wired here.
 
-## Smallest real **unsigned** installer scope (proposal — NOT built here)
+## Smallest real **unsigned** installer scope
 
 Aligned with T-801 original acceptance; **no signing**; keep portable + SHA-256
-+ SBOM; verify on native runners in `packaging-verify.yml`. Choose the smallest
-real format per OS; keep everything else outstanding:
++ SBOM; verify on native runners in `packaging-verify.yml`. Keep everything
+else outstanding.
 
-**Even smaller:** do **Phase A (Linux `.deb` only)** first as the single
-smallest real unsigned installer; everything else stays outstanding.
+### Phase A — Linux amd64 `.deb` — **NOW BUILT (this slice)**
 
-### Phase A — Linux x86_64 `.deb` (smallest real unsigned first step)
+`scripts/package-deb.sh TAG BIN_DIR OUT_DIR`. Linux amd64, unsigned, no
+maintainer scripts. Reuses reviewed ideas from origin
+`scripts/packaging/package.py::package_linux` (not merged).
 
-- `scripts/package-deb.sh TAG BIN_DIR OUT_DIR`: stage `usr/bin/{neocicu,
-  neocicu-mcp, neocicu-cli}`, `usr/share/doc/neocicu/{LICENSE,README.md}`;
-  minimal `DEBIAN/control` (`Package: neocicu`, `Version` from tag,
-  `Architecture: amd64`, `Maintainer`, `Section`, `Priority`, `Description`,
-  no `Depends` first; add `dpkg-shlibdeps`-derived `Depends` as a follow-up);
-  `dpkg-deb --root-owner-group --build`. **No maintainer scripts, no signing,
-  no `apt` repo.** Keep portable `.tar.gz`. (`dpkg-deb` is on `ubuntu-latest`.)
-- Reuse `scripts/packaging/package.py::package_linux` ideas; not merged.
-- Verify: `dpkg-deb --info`, `dpkg-deb --contents`, `dpkg -x` extract + run
-  `neocicu-cli`, SHA-256 + `dpkg-deb` integrity; `SHA256SUMS`.
-- CI: add `.deb` to `packaging-verify.yml` Linux leg; release-only follow-up.
+- Staging: `usr/bin/{neocicu,neocicu-mcp,neocicu-cli}` (mode 0755),
+  `usr/share/doc/neocicu/{LICENSE,README.md}` (0644). **No `DEBIAN` extras,
+  no `preinst`/`postinst`/`prerm`/`postrm`, no `conffiles`, no `triggers`.**
+- `DEBIAN/control`: `Package: neocicu`, `Version` (= `TAG` w/o `v`, strict
+  `X.Y.Z`), `Architecture: amd64`, `Maintainer`, `Installed-Size`, `Section:
+  electronics`, `Priority: optional`, `Homepage`, `Description`.
+- **Runtime `Depends`**: baseline `libc6`, `libgcc-s1`; **derived** via
+  required `dpkg-shlibdeps --ignore-missing-info -O -T/dev/null` on all three
+  amd64 ELF binaries (`ubuntu-latest`); derivation failure/empty output is fatal
+  and its libc minimum is retained; **plus** known runtime
+  libraries that egui/wgpu/winit need at runtime (`dlopen`'d X11/Wayland/EGL/
+  Vulkan/`libxkbcommon`) and are NOT visible to `dpkg-shlibdeps`, as standard
+  Debian package names (`libxkbcommon0`,
+  `libxkbcommon-x11-0`, `libx11-6`, `libx11-xcb1`, `libxcb1`, `libxext6`,
+  `libxi6`, `libxcursor1`, `libxrandr2`, `libwayland-client0`,
+  `libwayland-egl1`, `libegl1`, `libvulkan1`);
+  comma-joined, `LC_ALL=C` sorted, de-duplicated. `packaging-verify.yml`
+  checks package metadata, extraction and CLI startup on Ubuntu; it does not
+  install the package or modify the runner. Full apt dependency-resolution/
+  installation and GUI/display runtime checks have **not** been run. The listed
+  ELF `NEEDED` set of the release binary is
+  `libgcc_s`, `libm`, `libc`, `ld-linux`; GUI/wgpu libs are `dlopen`'d, hence the extra `Depends`. eframe
+  `accesskit` uses pure-Rust `zbus`/`accesskit_unix`, so no C `libdbus`/
+  `libatspi` `Depends` (but a session bus + at-spi daemon is a runtime
+  concern). A display server + GL/Vulkan stack is still a runtime requirement
+  not fully expressible as `.deb` `Depends`. **No signing.**
+- **Build**: requires `dpkg-deb`, `dpkg-shlibdeps` and `readelf` on
+  `ubuntu-latest`; `dpkg-deb --root-owner-group --build`; no unvalidated
+  archive fallback and no host package installation.
+- **Output**: `neocicu_X.Y.Z_amd64.deb`. Added to Linux checksums
+  (`SHA256SUMS-linux-x86_64.txt`), combined `SHA256SUMS`, exact-file-set,
+  release assets; `.deb` integrity re-checked (`dpkg-deb` + extract smoke).
+- **Verify** (`packaging-verify.yml` + `release.yml`, disposable runner):
+  `dpkg-deb --info/--field/--contents`, no-maintainer-script scan,
+  `Package`/`Version`/`Architecture`, `dpkg-deb -x` extract + `test -x` +
+  run `neocicu-cli`, SHA-256. This is read-only with respect to system
+  packages; it does not claim a full apt install/GUI runtime test.
+- **Keep portable `.tar.gz`.** **No signing/notarization, no `apt` repo.**
 
 ### Phase B — one unsigned installer per platform (fuller "installers per platform")
 
-- **Linux**: `.deb` (Phase A); `.rpm` (`rpmbuild` + `neocicu.spec`, verify
+- **Linux**: `.deb` (done); `.rpm` (`rpmbuild` + `neocicu.spec`, verify
   `rpmbuild`, no signing); `.AppImage` (`AppRun` + `neocicu.desktop` +
   `appimagetool`, **pinned** tool SHA-256, `--appimage-extract-and-run`, no
    signing).
