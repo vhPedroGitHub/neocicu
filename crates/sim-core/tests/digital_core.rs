@@ -135,6 +135,7 @@ fn f4_delta_trace_is_commit_then_evaluate() {
         report
             .snapshots
             .iter()
+            .filter(|s| s.stamp.time_ps == 10)
             .map(|s| (
                 s.stamp.delta,
                 s.nets[&DigitalNetId(0)],
@@ -172,13 +173,6 @@ fn f5_freezes_only_cyclic_nets_and_strict_mode_errors() {
     k.set_limits(Limits {
         max_delta_iterations: 5,
     });
-    k.schedule(Stimulus {
-        time_ps: 0,
-        order: 0,
-        driver: DriverId(0),
-        drive: Drive::new(Logic::One, Strength::Strong),
-    })
-    .unwrap();
     let report = k.run_until(0).unwrap();
     assert_eq!(k.value(DigitalNetId(0)).unwrap(), Logic::X);
     assert_eq!(k.value(DigitalNetId(1)).unwrap(), Logic::Zero);
@@ -191,14 +185,6 @@ fn f5_freezes_only_cyclic_nets_and_strict_mode_errors() {
         max_delta_iterations: 1,
     });
     strict.set_strict(true);
-    strict
-        .schedule(Stimulus {
-            time_ps: 0,
-            order: 0,
-            driver: DriverId(0),
-            drive: Drive::new(Logic::One, Strength::Strong),
-        })
-        .unwrap();
     assert!(matches!(
         strict.run_until(0),
         Err(DigitalError::Oscillation(_))
@@ -209,16 +195,24 @@ fn f5_freezes_only_cyclic_nets_and_strict_mode_errors() {
 fn rejects_bad_ids_owners_past_events_and_checks_limits() {
     assert!(matches!(
         DigitalKernel::new(
-            [DigitalNetId(0)],
-            vec![],
-            vec![ProcessSpec {
-                id: ProcessId(0),
-                gate: Gate::Buf,
-                inputs: vec![DigitalNetId(9)],
-                output: DriverId(1)
-            }]
+            [DigitalNetId(0), DigitalNetId(1)],
+            vec![d(0, 0, Logic::Zero, Strength::Strong)],
+            vec![
+                ProcessSpec {
+                    id: ProcessId(0),
+                    gate: Gate::Buf,
+                    inputs: vec![DigitalNetId(0)],
+                    output: DriverId(0)
+                },
+                ProcessSpec {
+                    id: ProcessId(1),
+                    gate: Gate::Buf,
+                    inputs: vec![DigitalNetId(1)],
+                    output: DriverId(0)
+                },
+            ]
         ),
-        Err(DigitalError::UnknownDriver(_))
+        Err(DigitalError::MultipleDriverOwners { .. })
     ));
     let mut k = DigitalKernel::new(
         [DigitalNetId(0)],
@@ -253,6 +247,121 @@ fn rejects_bad_ids_owners_past_events_and_checks_limits() {
         })
         .next_delta(),
         Err(DigitalError::TimeOverflow)
+    ));
+}
+
+#[test]
+fn acyclic_budget_exhaustion_preserves_pending_wave_for_resume() {
+    let mut kernel = DigitalKernel::new(
+        [
+            DigitalNetId(0),
+            DigitalNetId(1),
+            DigitalNetId(2),
+            DigitalNetId(3),
+        ],
+        vec![
+            d(0, 0, Logic::One, Strength::Strong),
+            d(1, 1, Logic::Zero, Strength::Strong),
+            d(2, 2, Logic::Zero, Strength::Strong),
+            d(3, 3, Logic::Zero, Strength::Strong),
+        ],
+        vec![
+            ProcessSpec {
+                id: ProcessId(0),
+                gate: Gate::Buf,
+                inputs: vec![DigitalNetId(0)],
+                output: DriverId(1),
+            },
+            ProcessSpec {
+                id: ProcessId(1),
+                gate: Gate::Buf,
+                inputs: vec![DigitalNetId(1)],
+                output: DriverId(2),
+            },
+            ProcessSpec {
+                id: ProcessId(2),
+                gate: Gate::Buf,
+                inputs: vec![DigitalNetId(2)],
+                output: DriverId(3),
+            },
+        ],
+    )
+    .unwrap();
+    kernel.set_limits(Limits {
+        max_delta_iterations: 1,
+    });
+    assert_eq!(
+        kernel.run_until(0).unwrap().status,
+        RunStatus::BudgetExhausted
+    );
+    assert_eq!(kernel.value(DigitalNetId(1)).unwrap(), Logic::One);
+    assert_eq!(kernel.value(DigitalNetId(2)).unwrap(), Logic::Zero);
+    assert_eq!(
+        kernel.run_until(0).unwrap().status,
+        RunStatus::BudgetExhausted
+    );
+    assert_eq!(kernel.value(DigitalNetId(2)).unwrap(), Logic::One);
+    assert_eq!(kernel.run_until(0).unwrap().status, RunStatus::Complete);
+    assert_eq!(kernel.value(DigitalNetId(3)).unwrap(), Logic::One);
+}
+
+#[test]
+fn initialization_evaluates_unchanged_inputs_without_stimuli() {
+    let mut kernel = DigitalKernel::new(
+        [DigitalNetId(0), DigitalNetId(1)],
+        vec![
+            d(0, 0, Logic::Zero, Strength::Strong),
+            d(1, 1, Logic::Zero, Strength::Strong),
+        ],
+        vec![ProcessSpec {
+            id: ProcessId(0),
+            gate: Gate::Not,
+            inputs: vec![DigitalNetId(0)],
+            output: DriverId(1),
+        }],
+    )
+    .unwrap();
+    assert_eq!(kernel.value(DigitalNetId(1)).unwrap(), Logic::Zero);
+    let report = kernel.run_until(0).unwrap();
+    assert_eq!(kernel.value(DigitalNetId(1)).unwrap(), Logic::One);
+    assert!(report
+        .snapshots
+        .iter()
+        .any(|s| s.stamp.delta == 1 && s.nets[&DigitalNetId(1)] == Logic::One));
+}
+
+#[test]
+fn external_stimuli_accept_primary_drivers_and_reject_process_outputs() {
+    let mut kernel = DigitalKernel::new(
+        [DigitalNetId(0), DigitalNetId(1)],
+        vec![
+            d(0, 0, Logic::Zero, Strength::Strong),
+            d(1, 1, Logic::Zero, Strength::Strong),
+        ],
+        vec![ProcessSpec {
+            id: ProcessId(0),
+            gate: Gate::Buf,
+            inputs: vec![DigitalNetId(0)],
+            output: DriverId(1),
+        }],
+    )
+    .unwrap();
+    assert!(kernel
+        .schedule(Stimulus {
+            time_ps: 0,
+            order: 0,
+            driver: DriverId(0),
+            drive: Drive::new(Logic::One, Strength::Strong),
+        })
+        .is_ok());
+    assert!(matches!(
+        kernel.schedule(Stimulus {
+            time_ps: 1,
+            order: 0,
+            driver: DriverId(1),
+            drive: Drive::new(Logic::Zero, Strength::Strong),
+        }),
+        Err(DigitalError::ProcessOwnedDriver(DriverId(1)))
     ));
 }
 
@@ -312,5 +421,8 @@ fn shuffled_construction_replays_identically_and_sparse_stimuli_scale_by_operati
         drive: Drive::new(Logic::One, Strength::Strong),
     })
     .unwrap();
-    assert_eq!(k.run_until(1).unwrap().operations, 1 + u64::from(fanout));
+    assert_eq!(
+        k.run_until(1).unwrap().operations,
+        1 + 2 * u64::from(fanout)
+    );
 }

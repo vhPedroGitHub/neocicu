@@ -170,6 +170,13 @@ pub struct RunReport {
     pub diagnostics: Vec<Diagnostic>,
     pub operations: u64,
     pub now_ps: u64,
+    pub status: RunStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStatus {
+    Complete,
+    BudgetExhausted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,6 +211,8 @@ pub enum DigitalError {
     PastEvent { event: u64, now: u64 },
     #[error("duplicate stimulus order {order} at {time} ps")]
     DuplicateStimulus { time: u64, order: u32 },
+    #[error("driver {0:?} is owned by a process and cannot receive external stimuli")]
+    ProcessOwnedDriver(DriverId),
     #[error("time or delta arithmetic overflow")]
     TimeOverflow,
     #[error("strict mode: oscillation detected at {0:?}")]
@@ -216,11 +225,16 @@ pub struct DigitalKernel {
     drivers: BTreeMap<DriverId, (DigitalNetId, Drive)>,
     drivers_by_net: BTreeMap<DigitalNetId, Vec<DriverId>>,
     processes: BTreeMap<ProcessId, ProcessSpec>,
+    process_owned_drivers: BTreeSet<DriverId>,
     dependents: BTreeMap<DigitalNetId, Vec<ProcessId>>,
     stimuli: BTreeMap<(u64, u32), Stimulus>,
     now_ps: u64,
     limits: Limits,
     strict: bool,
+    initialized: bool,
+    pending_ready: BTreeSet<ProcessId>,
+    pending_time_ps: Option<u64>,
+    pending_delta: u32,
 }
 
 impl DigitalKernel {
@@ -291,11 +305,16 @@ impl DigitalKernel {
             drivers: driver_map,
             drivers_by_net,
             processes: proc_map,
+            process_owned_drivers: owners,
             dependents,
             stimuli: BTreeMap::new(),
             now_ps: 0,
             limits: Limits::default(),
             strict: false,
+            initialized: false,
+            pending_ready: BTreeSet::new(),
+            pending_time_ps: None,
+            pending_delta: 0,
         };
         kernel.resolve_nets(
             Stamp {
@@ -331,6 +350,9 @@ impl DigitalKernel {
         if !self.drivers.contains_key(&event.driver) {
             return Err(DigitalError::UnknownDriver(event.driver));
         }
+        if self.process_owned_drivers.contains(&event.driver) {
+            return Err(DigitalError::ProcessOwnedDriver(event.driver));
+        }
         if event.time_ps < self.now_ps {
             return Err(DigitalError::PastEvent {
                 event: event.time_ps,
@@ -348,7 +370,10 @@ impl DigitalKernel {
         Ok(())
     }
 
-    /// Run through events no later than `until_ps` (inclusive).
+    /// Initialize all combinational processes, then run events through `until_ps`.
+    ///
+    /// If the work budget is reached while acyclic work remains, the report has
+    /// `BudgetExhausted` status and the pending wave is retained for a later call.
     pub fn run_until(&mut self, until_ps: u64) -> Result<RunReport, DigitalError> {
         if until_ps < self.now_ps {
             return Err(DigitalError::PastEvent {
@@ -357,6 +382,80 @@ impl DigitalKernel {
             });
         }
         let (mut snapshots, mut diagnostics, mut operations) = (Vec::new(), Vec::new(), 0u64);
+        if !self.initialized {
+            self.initialized = true;
+            self.pending_time_ps = Some(0);
+            self.pending_delta = 0;
+            self.pending_ready.extend(self.processes.keys().copied());
+            self.now_ps = 0;
+            let has_zero_time_stimuli = self
+                .stimuli
+                .first_key_value()
+                .is_some_and(|((time, _), _)| *time == 0);
+            let mut touched = BTreeSet::new();
+            if has_zero_time_stimuli {
+                let mut batch = Vec::new();
+                while self
+                    .stimuli
+                    .first_key_value()
+                    .is_some_and(|((time, _), _)| *time == 0)
+                {
+                    let key = *self.stimuli.first_key_value().unwrap().0;
+                    batch.push(self.stimuli.remove(&key).unwrap());
+                }
+                for event in batch {
+                    touched.insert(self.drivers[&event.driver].0);
+                    self.drivers.get_mut(&event.driver).unwrap().1 = event.drive;
+                    operations += 1;
+                }
+                self.resolve_nets(
+                    Stamp {
+                        time_ps: 0,
+                        delta: 0,
+                    },
+                    &mut diagnostics,
+                    Some(&touched),
+                );
+            }
+            snapshots.push(self.snapshot(Stamp {
+                time_ps: 0,
+                delta: 0,
+            }));
+            let mut waves_used = 0;
+            if self.settle_pending(
+                &mut waves_used,
+                &mut snapshots,
+                &mut diagnostics,
+                &mut operations,
+            )? == RunStatus::BudgetExhausted
+            {
+                return Ok(self.report(
+                    snapshots,
+                    diagnostics,
+                    operations,
+                    RunStatus::BudgetExhausted,
+                ));
+            }
+        }
+
+        if !self.pending_ready.is_empty() {
+            let mut waves_used = 0;
+            if self.settle_pending(
+                &mut waves_used,
+                &mut snapshots,
+                &mut diagnostics,
+                &mut operations,
+            )? == RunStatus::BudgetExhausted
+            {
+                return Ok(self.report(
+                    snapshots,
+                    diagnostics,
+                    operations,
+                    RunStatus::BudgetExhausted,
+                ));
+            }
+        }
+
         while let Some((&(time, _), _)) = self.stimuli.first_key_value() {
             if time > until_ps {
                 break;
@@ -371,7 +470,7 @@ impl DigitalKernel {
                 let key = *self.stimuli.first_key_value().unwrap().0;
                 batch.push(self.stimuli.remove(&key).unwrap());
             }
-            // Simultaneous drives commit atomically before any resolution/evaluation.
+            // Simultaneous external writes commit atomically before resolution.
             let mut touched = BTreeSet::new();
             for event in batch {
                 touched.insert(self.drivers[&event.driver].0);
@@ -390,86 +489,159 @@ impl DigitalKernel {
                 time_ps: time,
                 delta: 0,
             }));
-            let mut ready = BTreeSet::new();
             for net in changed {
                 if let Some(ids) = self.dependents.get(&net) {
-                    ready.extend(ids.iter().copied());
+                    self.pending_ready.extend(ids.iter().copied());
                 }
             }
-            let mut delta = 0u32;
-            while !ready.is_empty() {
-                if delta >= self.limits.max_delta_iterations {
-                    let cyclic = self.cyclic_nets();
-                    if cyclic.is_empty() {
-                        break;
-                    }
-                    let stamp = Stamp {
-                        time_ps: time,
-                        delta,
-                    };
-                    if self.strict {
-                        return Err(DigitalError::Oscillation(stamp));
-                    }
-                    for net in &cyclic {
-                        self.nets.insert(*net, Logic::X);
-                    }
-                    diagnostics.push(Diagnostic {
-                        kind: DiagnosticKind::OscillationLimit,
-                        stamp,
-                        net: cyclic.first().copied(),
-                        process: None,
-                        drivers: Vec::new(),
-                    });
-                    snapshots.push(self.snapshot(stamp));
-                    break;
-                }
-                delta = delta.checked_add(1).ok_or(DigitalError::TimeOverflow)?;
-                let stamp = Stamp {
-                    time_ps: time,
-                    delta,
-                };
-                let wave = std::mem::take(&mut ready);
-                let mut pending = Vec::new();
-                for id in wave {
-                    let p = &self.processes[&id];
-                    let values: Vec<_> = p.inputs.iter().map(|n| self.nets[n]).collect();
-                    for (input, value) in p.inputs.iter().zip(&values) {
-                        if *value == Logic::Z {
-                            diagnostics.push(Diagnostic {
-                                kind: DiagnosticKind::ZInput,
-                                stamp,
-                                net: Some(*input),
-                                process: Some(id),
-                                drivers: Vec::new(),
-                            });
-                        }
-                    }
-                    let value = eval(p.gate, &values);
-                    pending.push((p.output, Drive::new(value, Strength::Strong)));
-                    operations += 1;
-                }
-                // Atomic wave commit followed by net resolution.
-                let mut touched = BTreeSet::new();
-                for (driver, drive) in pending {
-                    touched.insert(self.drivers[&driver].0);
-                    self.drivers.get_mut(&driver).unwrap().1 = drive;
-                }
-                let changed = self.resolve_nets(stamp, &mut diagnostics, Some(&touched));
-                snapshots.push(self.snapshot(stamp));
-                for net in changed {
-                    if let Some(ids) = self.dependents.get(&net) {
-                        ready.extend(ids.iter().copied());
-                    }
-                }
+            self.pending_time_ps = Some(time);
+            self.pending_delta = 0;
+            let mut waves_used = 0;
+            if self.settle_pending(
+                &mut waves_used,
+                &mut snapshots,
+                &mut diagnostics,
+                &mut operations,
+            )? == RunStatus::BudgetExhausted
+            {
+                return Ok(self.report(
+                    snapshots,
+                    diagnostics,
+                    operations,
+                    RunStatus::BudgetExhausted,
+                ));
             }
         }
         self.now_ps = until_ps;
-        Ok(RunReport {
+        Ok(self.report(snapshots, diagnostics, operations, RunStatus::Complete))
+    }
+
+    fn report(
+        &self,
+        snapshots: Vec<Snapshot>,
+        diagnostics: Vec<Diagnostic>,
+        operations: u64,
+        status: RunStatus,
+    ) -> RunReport {
+        RunReport {
             snapshots,
             diagnostics,
             operations,
             now_ps: self.now_ps,
-        })
+            status,
+        }
+    }
+
+    fn settle_pending(
+        &mut self,
+        waves_used: &mut u32,
+        snapshots: &mut Vec<Snapshot>,
+        diagnostics: &mut Vec<Diagnostic>,
+        operations: &mut u64,
+    ) -> Result<RunStatus, DigitalError> {
+        let mut frozen = BTreeSet::new();
+        while !self.pending_ready.is_empty() {
+            let time = self.pending_time_ps.unwrap_or(self.now_ps);
+            if *waves_used >= self.limits.max_delta_iterations {
+                let cyclic: BTreeSet<_> = self
+                    .cyclic_processes()
+                    .intersection(&self.pending_ready)
+                    .copied()
+                    .collect();
+                if cyclic.is_empty() {
+                    return Ok(RunStatus::BudgetExhausted);
+                }
+                let stamp = Stamp {
+                    time_ps: time,
+                    delta: self.pending_delta,
+                };
+                if self.strict {
+                    return Err(DigitalError::Oscillation(stamp));
+                }
+                let nets: BTreeSet<_> = cyclic
+                    .iter()
+                    .map(|id| self.drivers[&self.processes[id].output].0)
+                    .collect();
+                for id in &cyclic {
+                    let driver = self.processes[id].output;
+                    self.drivers.get_mut(&driver).unwrap().1 =
+                        Drive::new(Logic::X, Strength::Strong);
+                }
+                for net in &nets {
+                    self.nets.insert(*net, Logic::X);
+                }
+                self.pending_ready.retain(|id| !cyclic.contains(id));
+                for net in &nets {
+                    if let Some(ids) = self.dependents.get(net) {
+                        self.pending_ready
+                            .extend(ids.iter().filter(|id| !cyclic.contains(id)).copied());
+                    }
+                }
+                frozen.extend(cyclic.iter().copied());
+                diagnostics.push(Diagnostic {
+                    kind: DiagnosticKind::OscillationLimit,
+                    stamp,
+                    net: nets.first().copied(),
+                    process: cyclic.first().copied(),
+                    drivers: cyclic.iter().map(|id| self.processes[id].output).collect(),
+                });
+                snapshots.push(self.snapshot(stamp));
+                if self.pending_ready.is_empty() {
+                    return Ok(RunStatus::Complete);
+                }
+                return Ok(RunStatus::BudgetExhausted);
+            }
+            self.pending_delta = self
+                .pending_delta
+                .checked_add(1)
+                .ok_or(DigitalError::TimeOverflow)?;
+            let stamp = Stamp {
+                time_ps: time,
+                delta: self.pending_delta,
+            };
+            let wave = std::mem::take(&mut self.pending_ready);
+            let mut updates = Vec::new();
+            for id in wave {
+                if frozen.contains(&id) {
+                    continue;
+                }
+                let p = &self.processes[&id];
+                let values: Vec<_> = p.inputs.iter().map(|n| self.nets[n]).collect();
+                for (input, value) in p.inputs.iter().zip(&values) {
+                    if *value == Logic::Z {
+                        diagnostics.push(Diagnostic {
+                            kind: DiagnosticKind::ZInput,
+                            stamp,
+                            net: Some(*input),
+                            process: Some(id),
+                            drivers: Vec::new(),
+                        });
+                    }
+                }
+                updates.push((
+                    p.output,
+                    Drive::new(eval(p.gate, &values), Strength::Strong),
+                ));
+                *operations += 1;
+            }
+            let mut touched = BTreeSet::new();
+            for (driver, drive) in updates {
+                touched.insert(self.drivers[&driver].0);
+                self.drivers.get_mut(&driver).unwrap().1 = drive;
+            }
+            let changed = self.resolve_nets(stamp, diagnostics, Some(&touched));
+            snapshots.push(self.snapshot(stamp));
+            for net in changed {
+                if let Some(ids) = self.dependents.get(&net) {
+                    self.pending_ready
+                        .extend(ids.iter().copied().filter(|id| !frozen.contains(id)));
+                }
+            }
+            *waves_used += 1;
+        }
+        self.pending_time_ps = None;
+        self.pending_delta = 0;
+        Ok(RunStatus::Complete)
     }
 
     fn snapshot(&self, stamp: Stamp) -> Snapshot {
@@ -527,7 +699,7 @@ impl DigitalKernel {
         changed
     }
 
-    fn cyclic_nets(&self) -> Vec<DigitalNetId> {
+    fn cyclic_processes(&self) -> BTreeSet<ProcessId> {
         // Reachability-based SCC membership; intentionally used only at exhaustion.
         let mut graph: BTreeMap<ProcessId, BTreeSet<ProcessId>> = BTreeMap::new();
         for p in self.processes.values() {
@@ -555,14 +727,7 @@ impl DigitalKernel {
                 }
             }
         }
-        let mut nets = BTreeSet::new();
-        for id in cyclic {
-            let p = &self.processes[&id];
-            // Only outputs of processes in the cyclic SCC are oscillatory;
-            // an acyclic side-input to that SCC must retain its resolved value.
-            nets.insert(self.drivers[&p.output].0);
-        }
-        nets.into_iter().collect()
+        cyclic
     }
 }
 
