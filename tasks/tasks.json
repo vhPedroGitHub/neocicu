@@ -362,7 +362,7 @@
       "track": "model",
       "agent": "gui",
       "priority": "P1",
-      "status": "todo",
+      "status": "done",
       "deps": [
         "T-110"
       ],

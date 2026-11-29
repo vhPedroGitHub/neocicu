@@ -9,11 +9,24 @@
 //! changes on the same stable component ID. Use a fresh key for each gesture.
 //! MCP requests should normally omit the key; multi-edit requests use batches.
 //! History is not persisted and does not include GUI or external side effects.
+//!
+//! [`Command`] and [`CoalesceKey`] have a stable, serde-friendly JSON shape
+//! (`{"type": ..., "args": ...}`) so transport layers such as MCP can validate
+//! tool arguments before they reach [`History`]. The transport itself is owned
+//! by `neocicu-mcp-server`; this crate stays headless.
+
+use serde::{Deserialize, Serialize};
 
 use crate::{Component, ComponentId, Model, ValidationError};
 
 /// An edit addressed by stable component identity, never by vector position.
-#[derive(Debug, Clone)]
+///
+/// Serialized as an adjacently tagged value to keep every variant shape
+/// unambiguous across versions:
+/// `{"type":"set_value","args":{"id":"R1","value":"2k"}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "args", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum Command {
     /// Insert an instance.
     Add(Box<Component>),
@@ -28,7 +41,8 @@ pub enum Command {
 }
 
 /// A caller-provided identifier for one continuous editing gesture.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct CoalesceKey(pub String);
 
 /// Failure to construct or apply an edit.
@@ -112,6 +126,10 @@ impl History {
     /// Number of redo steps available.
     pub fn redo_len(&self) -> usize {
         self.redo.len()
+    }
+    /// Configured maximum number of undo steps; zero disables storage.
+    pub fn limit(&self) -> usize {
+        self.limit
     }
 
     /// Apply one command, optionally merging consecutive value changes.
@@ -327,6 +345,7 @@ mod tests {
     #[test]
     fn limits_and_missing_history() {
         let mut h = history(1);
+        assert_eq!(h.limit(), 1);
         h.execute(value("2k"), None).unwrap();
         h.execute(value("3k"), None).unwrap();
         h.undo().unwrap();

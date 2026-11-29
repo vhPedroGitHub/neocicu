@@ -1,5 +1,6 @@
 use eframe::egui::{self, Button, Context, Key, KeyboardShortcut, Modifiers, ThemePreference, Ui};
 use egui_dock::DockState;
+use neocicu_model::history::History;
 use serde::{Deserialize, Serialize};
 
 use crate::dock::{self, Panel};
@@ -47,6 +48,10 @@ struct Shell {
     dock: DockState<Panel>,
     theme: ThemePreference,
     units: Units,
+    /// History is owned by the open design. The shell has no editor yet, so it
+    /// is absent in production and injected only by headless history tests.
+    #[serde(skip)]
+    history: Option<History>,
     #[serde(skip)]
     organizer: Option<Organizer>,
     #[serde(skip)]
@@ -59,6 +64,7 @@ impl Default for Shell {
             dock: dock::default_layout(),
             theme: ThemePreference::System,
             units: Units::default(),
+            history: None,
             organizer: None,
             restore_organizer_focus: false,
         }
@@ -73,8 +79,48 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    fn can_undo(&self) -> bool {
+        self.organizer.is_none()
+            && self
+                .history
+                .as_ref()
+                .is_some_and(|history| history.undo_len() > 0)
+    }
+
+    fn can_redo(&self) -> bool {
+        self.organizer.is_none()
+            && self
+                .history
+                .as_ref()
+                .is_some_and(|history| history.redo_len() > 0)
+    }
+
+    fn disabled_reason(&self, action: Action) -> Option<&'static str> {
+        match action {
+            Action::Undo | Action::Redo if self.history.is_none() => Some("No design open"),
+            Action::Undo if !self.can_undo() => Some("Nothing to undo"),
+            Action::Redo if !self.can_redo() => Some("Nothing to redo"),
+            _ => None,
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.can_undo() {
+            // The enabled check makes NoUndo unreachable; a failed call stays silent.
+            let _ = self.history.as_mut().expect("checked above").undo();
+        }
+    }
+
+    fn redo(&mut self) {
+        if self.can_redo() {
+            let _ = self.history.as_mut().expect("checked above").redo();
+        }
+    }
+
     fn apply(&mut self, ctx: &Context, action: Action) {
         match action {
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
             Action::Show(panel) => dock::show_panel(&mut self.dock, panel),
             Action::Organize => {
                 egui::Popup::close_all(ctx);
@@ -89,6 +135,10 @@ impl Shell {
     fn menu(&mut self, ui: &mut Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| self.action_button(ui, Action::Quit, true));
+            ui.menu_button("Edit", |ui| {
+                self.action_button(ui, Action::Undo, true);
+                self.action_button(ui, Action::Redo, true);
+            });
             ui.menu_button("View", |ui| {
                 for action in PANEL_ACTIONS {
                     self.action_button(ui, action, true);
@@ -132,10 +182,18 @@ impl Shell {
 
     fn action_button(&mut self, ui: &mut Ui, action: Action, in_menu: bool) {
         let shortcut = ui.ctx().format_shortcut(&action.shortcut());
+        let disabled_reason = self.disabled_reason(action);
+        let enabled = disabled_reason.is_none();
+        let hover = match disabled_reason {
+            Some(reason) => reason.to_owned(),
+            None => shortcut.clone(),
+        };
         let response = if in_menu {
-            ui.add(Button::new(action.label()).shortcut_text(shortcut))
+            ui.add_enabled(enabled, Button::new(action.label()).shortcut_text(shortcut))
+                .on_hover_text(hover)
         } else {
-            ui.button(action.label()).on_hover_text(shortcut)
+            ui.add_enabled(enabled, Button::new(action.label()))
+                .on_hover_text(hover)
         };
         if response.clicked() {
             if in_menu {
@@ -145,9 +203,43 @@ impl Shell {
         }
     }
 
+    fn redo_alternate_shortcut() -> KeyboardShortcut {
+        // COMMAND maps to Ctrl outside macOS, where Ctrl+Y is a common alias.
+        KeyboardShortcut::new(Modifiers::COMMAND, Key::Y)
+    }
+
     fn draw(&mut self, ui: &mut Ui) {
         if self.organizer.is_none() {
-            for action in ACTIONS {
+            // egui matches shortcuts logically and ignores extra modifiers, so
+            // redo must be consumed before undo and Shift must be checked
+            // explicitly; otherwise Shift+Z would silently undo.
+            let shift = ui.ctx().input(|input| input.modifiers.shift);
+            if self.can_redo()
+                && shift
+                && ui
+                    .ctx()
+                    .input_mut(|input| input.consume_shortcut(&Action::Redo.shortcut()))
+            {
+                self.redo();
+            }
+            if !cfg!(target_os = "macos")
+                && self.can_redo()
+                && !shift
+                && ui
+                    .ctx()
+                    .input_mut(|input| input.consume_shortcut(&Self::redo_alternate_shortcut()))
+            {
+                self.redo();
+            }
+            if self.can_undo()
+                && !shift
+                && ui
+                    .ctx()
+                    .input_mut(|input| input.consume_shortcut(&Action::Undo.shortcut()))
+            {
+                self.undo();
+            }
+            for action in SHORTCUT_ACTIONS {
                 if ui.input_mut(|input| input.consume_shortcut(&action.shortcut())) {
                     self.apply(ui.ctx(), action);
                 }
@@ -184,7 +276,17 @@ impl Shell {
             .inner;
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("No project open");
+                match self.history.as_ref() {
+                    Some(history) if !history.model().name.is_empty() => {
+                        ui.label(format!("Design: {}", history.model().name));
+                    }
+                    Some(_) => {
+                        ui.label("Design: (unnamed)");
+                    }
+                    None => {
+                        ui.label("No project open");
+                    }
+                }
                 ui.separator();
                 ui.label(format!("Display units: {}", self.units.label()));
                 ui.separator();
@@ -228,6 +330,8 @@ impl eframe::App for Shell {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Undo,
+    Redo,
     Show(Panel),
     Organize,
     ResetLayout,
@@ -240,7 +344,7 @@ const PANEL_ACTIONS: [Action; 4] = [
     Action::Show(Panel::Inspector),
     Action::Show(Panel::Activity),
 ];
-const ACTIONS: [Action; 8] = [
+const SHORTCUT_ACTIONS: [Action; 8] = [
     PANEL_ACTIONS[0],
     PANEL_ACTIONS[1],
     PANEL_ACTIONS[2],
@@ -250,10 +354,24 @@ const ACTIONS: [Action; 8] = [
     Action::ResetLayout,
     Action::Quit,
 ];
+const ACTIONS: [Action; 10] = [
+    Action::Undo,
+    Action::Redo,
+    SHORTCUT_ACTIONS[0],
+    SHORTCUT_ACTIONS[1],
+    SHORTCUT_ACTIONS[2],
+    SHORTCUT_ACTIONS[3],
+    SHORTCUT_ACTIONS[4],
+    SHORTCUT_ACTIONS[5],
+    SHORTCUT_ACTIONS[6],
+    SHORTCUT_ACTIONS[7],
+];
 
 impl Action {
     fn label(self) -> &'static str {
         match self {
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
             Self::Show(panel) => panel.title(),
             Self::Organize => "Organize Panels",
             Self::ResetLayout => "Reset Layout",
@@ -261,8 +379,10 @@ impl Action {
         }
     }
 
-    const fn shortcut(self) -> KeyboardShortcut {
+    fn shortcut(self) -> KeyboardShortcut {
         let (modifiers, key) = match self {
+            Self::Undo => (Modifiers::COMMAND, Key::Z),
+            Self::Redo => (Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
             Self::Show(Panel::Project) => (Modifiers::COMMAND, Key::Num1),
             Self::Show(Panel::Workspace) => (Modifiers::COMMAND, Key::Num2),
             Self::Show(Panel::Inspector) => (Modifiers::COMMAND, Key::Num3),
@@ -285,6 +405,9 @@ pub(crate) fn keyboard_help(ui: &mut Ui) {
          Press Escape to cancel without changing the layout.",
     );
     ui.label("UI zoom shortcuts are listed under View → UI Zoom.");
+    if !cfg!(target_os = "macos") {
+        ui.label("On Windows and Linux, Ctrl+Y also redoes.");
+    }
     ui.separator();
     for action in ACTIONS {
         ui.label(format!(
@@ -302,6 +425,8 @@ mod tests {
     use eframe::egui::accesskit::{Role, TreeUpdate};
     use eframe::App as _;
     use egui_dock::{Node, NodeIndex, NodePath};
+    use neocicu_model::history::{Command, History};
+    use neocicu_model::{ComponentKind, Model};
 
     use super::*;
 
@@ -322,6 +447,22 @@ mod tests {
         }
 
         fn flush(&mut self) {}
+    }
+
+    fn shell_with_history() -> Shell {
+        let mut model = Model::new("history-fixture");
+        model.add_component("R1", ComponentKind::Resistor, "1k");
+        Shell {
+            history: Some(History::new(model, 8).unwrap()),
+            ..Shell::default()
+        }
+    }
+
+    fn value_command(value: &str) -> Command {
+        Command::SetValue {
+            id: "R1".into(),
+            value: value.into(),
+        }
     }
 
     #[test]
@@ -420,13 +561,19 @@ mod tests {
 
         fn press(&mut self, key: Key, modifiers: Modifiers) -> TreeUpdate {
             for pressed in [true, false] {
-                self.frame(vec![egui::Event::Key {
+                let mut events = if pressed {
+                    vec![egui::Event::ModifiersChanged(modifiers)]
+                } else {
+                    Vec::new()
+                };
+                events.push(egui::Event::Key {
                     key,
                     physical_key: None,
                     pressed,
                     repeat: false,
                     modifiers,
-                }]);
+                });
+                self.frame(events);
             }
             self.idle()
         }
@@ -458,6 +605,59 @@ mod tests {
         fn open_organizer(&mut self) -> TreeUpdate {
             self.press(Key::Num5, Modifiers::COMMAND)
         }
+
+        fn tab_to_prefix(&mut self, role: Role, label: &str) {
+            let mut tree = self.idle();
+            for _ in 0..48 {
+                let (focused_role, focused_label) = Self::focus(&tree);
+                if focused_role == role && focused_label.is_some_and(|text| text.starts_with(label))
+                {
+                    return;
+                }
+                tree = self.press(Key::Tab, Modifiers::NONE);
+            }
+            panic!("Tab could not reach {role:?} starting with {label:?}");
+        }
+
+        fn click_prefix(&mut self, label: &str) -> TreeUpdate {
+            self.tab_to_prefix(Role::Button, label);
+            self.press(Key::Enter, Modifiers::NONE)
+        }
+    }
+
+    fn find_button<'a>(
+        tree: &'a TreeUpdate,
+        label: &str,
+    ) -> Option<&'a eframe::egui::accesskit::Node> {
+        tree.nodes.iter().find_map(|(_, node)| {
+            let matches = node.role() == Role::Button
+                && node.label().is_some_and(|text| text.starts_with(label));
+            matches.then_some(node)
+        })
+    }
+
+    fn button_enabled(tree: &TreeUpdate, label: &str) -> bool {
+        !find_button(tree, label)
+            .unwrap_or_else(|| {
+                let labels: Vec<_> = tree
+                    .nodes
+                    .iter()
+                    .map(|(_, node)| (node.role(), node.label()))
+                    .collect();
+                panic!("no button starting with {label:?}; labels: {labels:?}")
+            })
+            .is_disabled()
+    }
+
+    fn current_value(keys: &Keyboard) -> String {
+        keys.shell
+            .history
+            .as_ref()
+            .expect("fixture has a history")
+            .model()
+            .components[0]
+            .value
+            .clone()
     }
 
     #[test]
@@ -573,5 +773,170 @@ mod tests {
         assert!(keys.shell.dock.find_tab(&Panel::Inspector).is_none());
         keys.press(Key::Num3, Modifiers::COMMAND);
         assert!(keys.shell.dock.find_tab(&Panel::Inspector).is_some());
+    }
+
+    #[test]
+    fn undo_and_redo_are_disabled_without_a_design() {
+        let mut keys = Keyboard::default();
+        let tree = keys.click_prefix("Edit");
+        assert!(!button_enabled(&tree, "Undo"));
+        assert!(!button_enabled(&tree, "Redo"));
+
+        keys.press(Key::Escape, Modifiers::NONE);
+        keys.press(Key::Z, Modifiers::COMMAND);
+        keys.press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+        assert!(keys.shell.history.is_none());
+    }
+
+    #[test]
+    fn shortcuts_undo_and_redo_one_batch_step() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        assert!(!keys.shell.can_undo());
+        assert!(!keys.shell.can_redo());
+
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute_batch(vec![
+                Command::SetReference {
+                    id: "R1".into(),
+                    reference: "R2".into(),
+                },
+                value_command("3k"),
+            ])
+            .unwrap();
+        assert!(keys.shell.can_undo());
+        assert!(!keys.shell.can_redo());
+
+        keys.press(Key::Z, Modifiers::COMMAND);
+        assert_eq!(current_value(&keys), "1k");
+        assert_eq!(
+            keys.shell.history.as_ref().unwrap().model().components[0].reference,
+            "R1"
+        );
+        assert!(keys.shell.can_redo());
+
+        // Redo must win over undo: egui ignores extra Shift when matching.
+        keys.press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+        assert_eq!(current_value(&keys), "3k");
+        assert!(!keys.shell.can_redo());
+
+        if !cfg!(target_os = "macos") {
+            keys.press(Key::Z, Modifiers::COMMAND);
+            assert_eq!(current_value(&keys), "1k");
+            keys.press(Key::Y, Modifiers::COMMAND);
+            assert_eq!(current_value(&keys), "3k");
+        }
+    }
+
+    #[test]
+    fn fresh_edit_discards_redoing_the_undone_batch() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(value_command("2k"), None)
+            .unwrap();
+        keys.press(Key::Z, Modifiers::COMMAND);
+        assert_eq!(current_value(&keys), "1k");
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(value_command("4k"), None)
+            .unwrap();
+        assert_eq!(keys.shell.history.as_ref().unwrap().redo_len(), 0);
+        keys.press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+        assert_eq!(current_value(&keys), "4k");
+    }
+
+    #[test]
+    fn organizer_suppresses_history_shortcuts() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(value_command("2k"), None)
+            .unwrap();
+        keys.open_organizer();
+        assert!(!keys.shell.can_undo());
+        keys.press(Key::Z, Modifiers::COMMAND);
+        assert_eq!(current_value(&keys), "2k");
+    }
+
+    #[test]
+    fn edit_menu_items_activate_the_same_history_actions() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(value_command("2k"), None)
+            .unwrap();
+
+        keys.click_prefix("Edit");
+        let tree = keys.click_prefix("Undo");
+        assert_eq!(current_value(&keys), "1k");
+        assert_eq!(Keyboard::focus(&tree).1, None);
+
+        keys.click_prefix("Edit");
+        keys.click_prefix("Redo");
+        assert_eq!(current_value(&keys), "2k");
+    }
+
+    #[test]
+    fn history_is_not_persisted_with_the_shell() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        keys.shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(value_command("2k"), None)
+            .unwrap();
+        let mut storage = MemoryStorage::default();
+        keys.shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+        assert!(restored.history.is_none());
+
+        let mut restored = Keyboard {
+            shell: restored,
+            ..Default::default()
+        };
+        let tree = restored.click_prefix("Edit");
+        assert!(!button_enabled(&tree, "Undo"));
+        assert!(!button_enabled(&tree, "Redo"));
+    }
+
+    #[test]
+    fn rejected_batch_does_not_reach_the_app_undo_stack() {
+        let mut keys = Keyboard {
+            shell: shell_with_history(),
+            ..Default::default()
+        };
+        let history = keys.shell.history.as_mut().unwrap();
+        assert!(history
+            .execute_batch(vec![value_command("2k"), Command::Remove("missing".into())])
+            .is_err());
+        assert_eq!(history.undo_len(), 0);
+        keys.press(Key::Z, Modifiers::COMMAND);
+        assert_eq!(current_value(&keys), "1k");
     }
 }
