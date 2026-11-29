@@ -99,4 +99,13 @@ pub enum ValidationError {
         /// Offending unit name.
         unit: String,
     },
+
+    /// A field has a value that is structurally invalid for its type.
+    #[error("field `{field}` is invalid: {reason}")]
+    InvalidField {
+        /// Dotted path of the offending field.
+        field: String,
+        /// Why the value is not accepted.
+        reason: String,
+    },
 }

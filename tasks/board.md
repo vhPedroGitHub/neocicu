@@ -64,7 +64,7 @@ Generated from `tasks.json`. 77 tasks.
 
 ### Phase 4 — Component library & meters
 
-- ⬜ todo **T-450** Component library structure — _library_ `P0` (deps: T-110, T-115)
+- ✅ done **T-450** Component library structure — _library_ `P0` (deps: T-110, T-115)
 - ⬜ todo **T-451** Full analog catalog — _library_ `P0` (deps: T-450, T-302)
 - ⬜ todo **T-452** Full digital/logic catalog — _library_ `P1` (deps: T-450, T-309)
 - ⬜ todo **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
