@@ -22,8 +22,7 @@ jobs:
         include:
           - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: macos-universal, os: macos-latest, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - name: Validate release tag
@@ -35,6 +34,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - name: Add macOS Intel target
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Build binaries
         shell: bash
@@ -42,40 +44,32 @@ jobs:
           set -euo pipefail
           cargo build --release --target ${{ matrix.target }} \
             -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            cargo build --locked --release --target x86_64-apple-darwin \
+              -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+          fi
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev rpm squashfs-tools desktop-file-utils
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        run: choco install nsis --yes --no-progress --version=3.11
       - name: Package
         shell: bash
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          out="dist/neocicu-${tag}-${{ matrix.name }}"
-          mkdir -p "$out"
-          bin_dir="target/${{ matrix.target }}/release"
-          ext=""
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then ext=".exe"; fi
-          cp "$bin_dir/neocicu$ext" "$out/"
-          cp "$bin_dir/neocicu-mcp$ext" "$out/"
-          cp "$bin_dir/neocicu-cli$ext" "$out/"
-          cp LICENSE README.md "$out/"
-          tar -C dist -czf "dist/neocicu-${tag}-${{ matrix.name }}.tar.gz" "neocicu-${tag}-${{ matrix.name }}"
-          ls -la dist
-      - name: Checksums
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd dist
-          archive="neocicu-${GITHUB_REF_NAME}-${{ matrix.name }}.tar.gz"
-          if command -v sha256sum >/dev/null; then
-            sha256sum "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
-          else
-            shasum -a 256 "$archive" > "SHA256SUMS-${{ matrix.name }}.txt"
+          extra=()
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            extra+=(--intel-bin-dir target/x86_64-apple-darwin/release)
           fi
-          test -s "SHA256SUMS-${{ matrix.name }}.txt"
+          python scripts/packaging/package.py build "${{ matrix.name }}" \
+            "target/${{ matrix.target }}/release" --tag "$GITHUB_REF_NAME" --output dist "${extra[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: neocicu-${{ matrix.name }}
-          path: |
-            dist/*.tar.gz
-            dist/SHA256SUMS-*.txt
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -97,18 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          for platform in linux-x86_64 windows-x86_64 macos-aarch64 macos-x86_64; do
-            archive="neocicu-${GITHUB_REF_NAME}-${platform}.tar.gz"
-            checksum="SHA256SUMS-${platform}.txt"
-            dir="artifacts/neocicu-${platform}"
-            test -s "$dir/$archive"
-            test -s "$dir/$checksum"
-            # Require exactly one entry, for the expected archive.
-            [[ $(wc -l < "$dir/$checksum") -eq 1 ]]
-            grep -Eq "^[0-9a-fA-F]{64} [ *]${archive//./\\.}$" "$dir/$checksum"
-            (cd "$dir" && sha256sum --check "$checksum")
-            cp "$dir/$archive" "$dir/$checksum" release-assets/
-          done
+          python scripts/packaging/package.py collect artifacts \
+            --tag "$GITHUB_REF_NAME" --output release-assets
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -138,5 +122,5 @@ jobs:
           commit-message: "chore(tasks): mark tasks done for ${{ github.ref_name }}"
           add-paths: tasks/
 
-  # NOTE: signing + notarization (T-802), real packaging (T-801), auto-update
-  # (T-803), SBOM (T-811) are follow-up tasks layered onto `release-assets`.
+  # NOTE: signing + notarization (T-802), auto-update (T-803),
+  # SBOM (T-811) are follow-up tasks layered onto `release-assets`.
