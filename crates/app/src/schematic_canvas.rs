@@ -17,8 +17,8 @@ use neocicu_schematic::layout::{body_rect, component_bounds, pin_local};
 use neocicu_schematic::ops;
 use neocicu_schematic::{
     hit::hit_test, marquee::marquee_rect, marquee::marquee_select, AlignEdge, Canvas,
-    DistributeAxis, Drag, Hit, MarqueeMode, Placement, Point, Rect, Scene, SchematicHistory,
-    SpatialIndex, Tool,
+    DistributeAxis, Drag, Hit, MarqueeMode, Placement, Point, Rect, SchematicHistory, SpatialIndex,
+    Tool,
 };
 
 /// Grid step multiplier for Shift+arrow nudge.
@@ -412,17 +412,17 @@ pub fn render_workspace(
         canvas.index_key = version;
     }
     let world_visible = canvas.camera.visible_world_rect(view_rect).expand(16.0);
-    let visible_set: std::collections::BTreeSet<ComponentId> = canvas
+    let visible_indices = canvas
         .index_cache
         .as_ref()
-        .map(|index| index.query_rect(world_visible).into_iter().collect())
-        .unwrap_or_else(|| ids_visible(model, scene, world_visible));
+        .map(|index| index.query_rect_indices(world_visible))
+        .unwrap_or_default();
     let detail = canvas.camera.zoom >= LOD_DETAIL_ZOOM;
 
-    for component in &model.components {
-        if !visible_set.contains(&component.id) {
+    for component_index in visible_indices {
+        let Some(component) = model.components.get(component_index) else {
             continue;
-        }
+        };
         let placement = scene.placement(&component.id);
         let body_screen = rect_to_egui(
             canvas
@@ -443,7 +443,14 @@ pub fn render_workspace(
         );
     }
 
-    draw_move_ghosts(&painter, canvas, model, scene, view_rect, palette);
+    draw_move_ghosts(
+        &painter,
+        canvas,
+        model,
+        canvas.index_cache.as_ref(),
+        view_rect,
+        palette,
+    );
 
     if let Some(rect_world) = canvas.marquee_rect() {
         let r = rect_to_egui(canvas.camera.world_rect_to_screen(rect_world, view_rect));
@@ -473,19 +480,6 @@ pub fn render_workspace(
     }
 
     draw_inline_status(&painter, viewport, palette, canvas);
-}
-
-fn ids_visible(
-    model: &Model,
-    scene: &Scene,
-    world_visible: Rect,
-) -> std::collections::BTreeSet<ComponentId> {
-    model
-        .components
-        .iter()
-        .filter(|c| component_bounds(c, scene.placement(&c.id)).intersects(world_visible))
-        .map(|c| c.id.clone())
-        .collect()
 }
 
 /// Non-color-only loading skeleton: faint placeholder symbol outlines.
@@ -745,7 +739,7 @@ fn draw_move_ghosts(
     painter: &Painter,
     canvas: &Canvas,
     model: &Model,
-    scene: &Scene,
+    index: Option<&SpatialIndex>,
     view_rect: Rect,
     palette: Palette,
 ) {
@@ -757,10 +751,12 @@ fn draw_move_ghosts(
     // ghost == commit exactly.
     let preview = canvas.move_drag_preview();
     for (id, origin) in origins {
-        let Some(component) = model.components.iter().find(|c| &c.id == id) else {
+        let Some(component) = index
+            .and_then(|index| index.model_index(id))
+            .and_then(|position| model.components.get(position))
+        else {
             continue;
         };
-        let _ = scene;
         let ghost_pos = origin.add(preview.delta);
         let r = rect_to_egui(
             canvas

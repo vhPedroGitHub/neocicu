@@ -16,6 +16,7 @@ pub struct SpatialIndex {
     cell_size_mm: f32,
     cells: BTreeMap<(i32, i32), Vec<ComponentId>>,
     bounds: BTreeMap<ComponentId, Rect>,
+    model_order: BTreeMap<ComponentId, usize>,
     /// Cell size used at build.
     built_cell_size_mm: f32,
 }
@@ -31,6 +32,7 @@ impl SpatialIndex {
             },
             cells: BTreeMap::new(),
             bounds: BTreeMap::new(),
+            model_order: BTreeMap::new(),
             built_cell_size_mm: 0.0,
         }
     }
@@ -39,10 +41,12 @@ impl SpatialIndex {
     pub fn rebuild(&mut self, model: &Model, scene: &Scene) {
         self.cells.clear();
         self.bounds.clear();
+        self.model_order.clear();
         let cell = self.cell_size_mm;
-        for component in &model.components {
+        for (order, component) in model.components.iter().enumerate() {
             let b = component_bounds(component, scene.placement(&component.id));
             self.bounds.insert(component.id.clone(), b);
+            self.model_order.insert(component.id.clone(), order);
             let (x0, y0) = cell_of(b.min, cell);
             let (x1, y1) = cell_of(b.max, cell);
             for cx in x0..=x1 {
@@ -61,6 +65,29 @@ impl SpatialIndex {
     /// de-duplicated.
     #[must_use]
     pub fn query_rect(&self, rect: Rect) -> Vec<ComponentId> {
+        self.query_ids(rect).into_iter().collect()
+    }
+
+    /// Model-vector indices intersecting `rect`, in stable painter order.
+    /// Indices are valid until the next rebuild (keyed by scene/model version).
+    #[must_use]
+    pub fn query_rect_indices(&self, rect: Rect) -> Vec<usize> {
+        let mut out: Vec<_> = self
+            .query_ids(rect)
+            .into_iter()
+            .filter_map(|id| self.model_order.get(&id).copied())
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Model-vector index for a stable component ID.
+    #[must_use]
+    pub fn model_index(&self, id: &ComponentId) -> Option<usize> {
+        self.model_order.get(id).copied()
+    }
+
+    fn query_ids(&self, rect: Rect) -> std::collections::BTreeSet<ComponentId> {
         let cell = self.cell_size_mm;
         let mut out = std::collections::BTreeSet::new();
         let (x0, y0) = cell_of(rect.min, cell);
@@ -78,7 +105,7 @@ impl SpatialIndex {
                 }
             }
         }
-        out.into_iter().collect()
+        out
     }
 
     /// All indexed component ids.
@@ -139,5 +166,26 @@ mod tests {
         assert_eq!(visible, vec![ComponentId::from("R1")]);
         assert!(idx.content_bounds().is_some());
         assert_eq!(idx.len(), 2);
+    }
+
+    #[test]
+    fn visible_indices_follow_model_order_not_component_id_order() {
+        let mut model = Model::new("t");
+        model.add_component("R2", ComponentKind::Resistor, "1k");
+        model.add_component("R1", ComponentKind::Resistor, "1k");
+        let mut scene = Scene::new();
+        scene.sync_with_model(&model);
+        let mut idx = SpatialIndex::new(16.0);
+        idx.rebuild(&model, &scene);
+        let indices = idx.query_rect_indices(Rect::from_corners(
+            Point::new(-50.0, -50.0),
+            Point::new(50.0, 50.0),
+        ));
+        assert_eq!(indices, vec![0, 1]);
+        assert_eq!(
+            idx.model_index(&model.components[0].id),
+            Some(0),
+            "the cached lookup must point at the model item, not lexical ID order"
+        );
     }
 }

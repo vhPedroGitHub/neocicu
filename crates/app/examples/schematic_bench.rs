@@ -70,6 +70,10 @@ struct Bench {
     cpu_zoom: Vec<f32>,
     cpu_drag: Vec<f32>,
     cpu_all: Vec<f32>,
+    ui_cpu_pan: Vec<f32>,
+    ui_cpu_zoom: Vec<f32>,
+    ui_cpu_drag: Vec<f32>,
+    ui_cpu_all: Vec<f32>,
     last_frame: Option<Instant>,
     out_path: String,
     reported: bool,
@@ -80,12 +84,12 @@ struct Bench {
 }
 
 impl Bench {
-    fn push_sample(&mut self, ms: f32) {
+    fn push_sample(&mut self, phase: Phase, ms: f32) {
         // Warmup frames are NOT counted in any reported statistic.
-        if self.phase == Phase::Warmup {
+        if matches!(phase, Phase::Warmup | Phase::Done) {
             return;
         }
-        match self.phase {
+        match phase {
             Phase::Pan => self.pan_samples.push(ms),
             Phase::Zoom => self.zoom_samples.push(ms),
             Phase::Drag => self.drag_samples.push(ms),
@@ -169,6 +173,10 @@ fn cpu_report(b: &Bench) -> String {
     out.push_str(&format!(",\"pan\":{}", stats(&b.cpu_pan).to_json()));
     out.push_str(&format!(",\"zoom\":{}", stats(&b.cpu_zoom).to_json()));
     out.push_str(&format!(",\"drag\":{}", stats(&b.cpu_drag).to_json()));
+    out.push_str(&format!(",\"ui_all\":{}", stats(&b.ui_cpu_all).to_json()));
+    out.push_str(&format!(",\"ui_pan\":{}", stats(&b.ui_cpu_pan).to_json()));
+    out.push_str(&format!(",\"ui_zoom\":{}", stats(&b.ui_cpu_zoom).to_json()));
+    out.push_str(&format!(",\"ui_drag\":{}", stats(&b.ui_cpu_drag).to_json()));
     out.push('}');
     out
 }
@@ -222,6 +230,7 @@ mod serde_json_shim {
 
 impl eframe::App for Bench {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ui_start = Instant::now();
         // confirm selected GPU adapter once (real backend, not assumed)
         if self.adapter.is_none() {
             self.adapter = frame.wgpu_render_state().map(|rs| {
@@ -239,7 +248,9 @@ impl eframe::App for Bench {
         let now = Instant::now();
         if let Some(prev) = self.last_frame {
             let ms = now.duration_since(prev).as_secs_f32() * 1000.0;
-            self.push_sample(ms);
+            // Attribute the start-to-start interval to the previous frame's
+            // phase (the phase active when that preceding UI call rendered).
+            self.push_sample(self.phase, ms);
         }
         self.last_frame = Some(now);
 
@@ -307,6 +318,7 @@ impl eframe::App for Bench {
         // The scripted gesture and render below use the post-transition phase.
         // Attribute CPU to that phase, not the phase observed at UI entry.
         self.push_cpu_sample(self.phase, cpu_ms);
+        self.push_ui_cpu_sample(self.phase, ui_start.elapsed().as_secs_f32() * 1000.0);
 
         self.frame_in_phase += 1;
 
@@ -344,7 +356,7 @@ impl eframe::App for Bench {
 
 impl Bench {
     fn push_cpu_sample(&mut self, phase: Phase, ms: f32) {
-        if phase == Phase::Warmup {
+        if matches!(phase, Phase::Warmup | Phase::Done) {
             return;
         }
         match phase {
@@ -354,6 +366,73 @@ impl Bench {
             _ => {}
         }
         self.cpu_all.push(ms);
+    }
+
+    fn push_ui_cpu_sample(&mut self, phase: Phase, ms: f32) {
+        if matches!(phase, Phase::Warmup | Phase::Done) {
+            return;
+        }
+        match phase {
+            Phase::Pan => self.ui_cpu_pan.push(ms),
+            Phase::Zoom => self.ui_cpu_zoom.push(ms),
+            Phase::Drag => self.ui_cpu_drag.push(ms),
+            _ => return,
+        }
+        self.ui_cpu_all.push(ms);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bench() -> Bench {
+        Bench {
+            history: None,
+            canvas: Canvas::new(),
+            activity: VecDeque::new(),
+            components: 5000,
+            frames_per_phase: 600,
+            warmup: 60,
+            phase: Phase::Warmup,
+            frame_in_phase: 0,
+            samples: Vec::new(),
+            pan_samples: Vec::new(),
+            zoom_samples: Vec::new(),
+            drag_samples: Vec::new(),
+            cpu_pan: Vec::new(),
+            cpu_zoom: Vec::new(),
+            cpu_drag: Vec::new(),
+            cpu_all: Vec::new(),
+            ui_cpu_pan: Vec::new(),
+            ui_cpu_zoom: Vec::new(),
+            ui_cpu_drag: Vec::new(),
+            ui_cpu_all: Vec::new(),
+            last_frame: None,
+            out_path: String::new(),
+            reported: false,
+            seed: 24301,
+            drag_origin: Point::ZERO,
+            adapter: None,
+        }
+    }
+
+    #[test]
+    fn phase_samples_use_rendered_phase_and_exclude_boundaries() {
+        let mut bench = bench();
+        // A frame interval ending at the transition belongs to the phase that
+        // rendered the preceding frame, not the next phase.
+        bench.push_sample(Phase::Pan, 16.0);
+        bench.push_sample(Phase::Zoom, 17.0);
+        bench.push_sample(Phase::Warmup, 18.0);
+        bench.push_sample(Phase::Done, 19.0);
+        bench.push_cpu_sample(Phase::Pan, 4.0);
+        bench.push_cpu_sample(Phase::Done, 5.0);
+        assert_eq!(bench.samples, vec![16.0, 17.0]);
+        assert_eq!(bench.pan_samples, vec![16.0]);
+        assert_eq!(bench.zoom_samples, vec![17.0]);
+        assert_eq!(bench.cpu_pan, vec![4.0]);
+        assert_eq!(bench.cpu_all, vec![4.0]);
     }
 }
 
@@ -410,6 +489,10 @@ fn main() -> eframe::Result {
                 cpu_zoom: Vec::new(),
                 cpu_drag: Vec::new(),
                 cpu_all: Vec::new(),
+                ui_cpu_pan: Vec::new(),
+                ui_cpu_zoom: Vec::new(),
+                ui_cpu_drag: Vec::new(),
+                ui_cpu_all: Vec::new(),
                 last_frame: None,
                 out_path,
                 reported: false,
