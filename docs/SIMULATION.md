@@ -54,7 +54,108 @@ is not a SPICE import or an ngspice comparison.
 
 ## Planned analyses
 
-- **Nonlinear OP** — gmin/source stepping, damping, continuation.
+### Experimental nonlinear DC slice
+
+`neocicu_sim_core::nonlinear::solve` is an additive, experimental API for
+explicitly bound ideal resistors, independent voltage and current sources,
+zero-series-resistance Shockley diodes, NPN/PNP DC Ebers–Moll BJTs, Level 1
+NMOS/PMOS channel models, and classic NJF/PJF models. It does not change or
+replace linear `dc::solve`; it accepts either a caller-assembled device list
+or `FlatNetlist` plus an explicit role-binding map. Nonzero diode `Rs` is
+rejected with a field-specific error.
+
+`adapt_flatnetlist` requires exactly one typed `FlatDeviceBinding` for every
+flattened instance. Terminal roles refer to stable pin IDs, never pin ordering
+or display names; every declared component pin must be role-bound and connected.
+Canonical flattened `ComponentRef` and `NetId` values (including hierarchy
+paths and `NetId::Ground`) are copied directly into the solver devices.
+Unsupported kinds, unknown/missing/duplicate role pins, unconnected pins,
+extra bindings, and kind mismatches are errors rather than guessed mappings.
+JFETs use the explicit typed binding while the model schema has no JFET kind;
+no model-schema mutation or implicit defaults are introduced.
+
+Resistors, voltage sources, and current sources require one numeric typed SI
+parameter named `resistance`/Ohm, `voltage`/Volt, or `current`/Ampere,
+respectively. `Component::value` strings are not parsed and never serve as a
+fallback. Nonlinear model cards are supplied as explicit typed SI structs in
+the binding; non-empty component parameter lists for those devices are rejected
+to avoid silently ignoring model metadata.
+
+Diode parameters (`Is`, `N`) and BJT parameters (`Is`, `Bf`, `Br`, `Nf`, `Nr`)
+are required explicit inputs. BJT currents are positive into collector, base,
+and emitter terminals; the PNP implementation transforms `Veb`/`Vcb` and
+inverts the NPN transport currents per T-302 Rev2.
+
+MOSFET inputs require explicit signed `Vto`, positive `Kp`, `W`, and `L`, and
+nonnegative `Lambda` (in SI units); PMOS uses the SPICE signed-threshold
+convention (`Vto < 0` for enhancement models). Evaluation normalizes polarities
+and reverses drain/source roles when normalized `Vds < 0`. The four-terminal
+binding requires D/G/S/B, but this slice models only the channel: gate current
+is zero, body current and body effect are absent, and B does not alter channel
+current. A floating body net can therefore make a circuit singular; connect B
+explicitly to a determined net. Capacitances, subthreshold conduction,
+mobility degradation, and other higher-order effects are not modeled.
+With `beta_m = Kp*W/L`, normalized overdrive `u = Vgs - Vto`, and
+`v = |Vds|`, the channel uses `Id = beta_m*(u*v - v^2/2)*(1+Lambda*v)` in
+triode (`0 < v < u`) and
+`Id = beta_m*u^2/2*(1+Lambda*v)` in saturation (`v >= u > 0`); it is zero in
+cutoff (`u <= 0`). Reversing normalized D/S reverses the drain-current sign.
+
+NJF/PJF models require explicit finite signed `Vto` (negative for NJF,
+positive for PJF), positive canonical SPICE `Beta` in A/V², nonnegative
+`Lambda` in 1/V, positive gate-junction `Is` in A, and positive emission
+coefficient `N`. The API excludes Parker–Skellern `B` and supports its classic
+`B=1` behavior only.
+
+The solver uses the fixed T-302 Rev2 nominal thermal voltage and deterministic
+dense scaled-pivot Newton iterations. Residual tests use `abstol + reltol *
+max(|Iin|, |Iout|)` for KCL and the corresponding voltage scaling for source
+constraints; voltage and current updates must also satisfy their respective
+absolute-plus-relative criteria. PN-junction-aware step limits control diode
+and BJT trial voltage changes; gate and channel-control changes are limited for
+MOSFET/JFET control changes. Each next iteration and accepted result evaluate the unclipped
+physical device equations. The report includes explicit ground KCL, source
+constraints, signed branch currents, and separate multi-terminal currents.
+
+The JFET slice uses the classic SPICE square-law equations and canonical SPICE
+`Beta` convention (no one-half factor in saturation, factor two in the linear
+region). It is equivalent to ngspice's active Parker–Skellern channel equations
+only at `B = 1`, where `Bfac = 0`; the Parker–Skellern `B` parameter is not
+implemented. Both gate-source and gate-drain junctions use explicit Shockley
+`Is` and `N`; no physical `gmin` is added, and the equations are not clamped.
+Native ngspice reverse-gate comparisons therefore need care: ngspice applies a
+low-voltage junction limiting expression and adds circuit `gmin`, while this
+slice evaluates the unclipped Shockley law with no solver-aid conductance.
+Strongly forward-biased gate junctions can make the system ill-conditioned and
+may be reported as singular rather than silently regularized.
+
+`solve_with_aids` optionally applies bounded, deterministic geometric gmin
+stages, linear scaling of both independent voltage and current sources, and a separate
+pseudo-transient continuation based on temporary conductance to the previous
+iterate. The latter is a numerical continuation aid, not physical capacitance
+or transient integration. `AidedReport::attempts` records each parameter,
+success/failure, and per-attempt residual/update/iteration diagnostics (those
+metrics include that stage's aid terms); the final verification metrics are
+for the original equations. `AidFailure` retains the terminal solver error and
+trace. A continuation-stage result is never returned as an operating point:
+all aids are removed, sources restored to full value, and the original
+residual and update tolerances are rechecked.
+Schedules are capped at 128 stages. These techniques improve the search but do
+not guarantee a root or select a unique branch. The asymmetric cross-coupled
+BJT test compares no-aid Newton, each aid independently, and all aids combined
+with a common 60-iteration per-solve cap and fixed schedules. For its explicit
+asymmetry, direct Newton exhausts the cap while each aided strategy reaches the
+same selected collector branch and passes physical verification. The simpler
+diode-clamp cases exercise aid stages only; they do not claim convergence
+improvement.
+
+This remains an experimental diode/BJT/MOSFET/JFET foundation without a pinned
+ngspice reference matrix. The adapter only supports its documented bounded
+device kinds; it does not extend the source schema or the linear solver.
+Pseudo-transient continuation is not a transient-analysis claim. It is not
+T-302-complete.
+
+- **Nonlinear OP** — damping, full model-card and reference-matrix validation.
 - **DC** — sweep, sensitivity, pole-zero.
 - **Transient** — adaptive timestep, LTE control, trapezoidal/Gear, event
   breakpoints, discontinuity handling, stiff solvers, real-time pacing.
