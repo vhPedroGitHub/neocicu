@@ -109,7 +109,8 @@ class WindowsNsisTests(unittest.TestCase):
         self.assertNotIn("RMDir /r", template)
         self.assertNotIn("WriteReg", template)
         self.assertNotIn("DeleteReg", template)
-        self.assertNotIn('Delete "$INSTDIR\\', template)
+        self.assertNotIn('Delete "$INSTDIR\\neocicu.exe"', template)
+        self.assertNotIn('Delete "$INSTDIR\\README.md"', template)
         self.assertNotIn('File "${PAYLOAD}\\remove-owned-shortcut.ps1"', template)
         self.assertIn('!include "${HELPER_EMBED_NSH}"', template)
         helper = SCRIPT.with_name("remove-owned-shortcut.ps1").read_text(encoding="utf-8")
@@ -120,6 +121,9 @@ class WindowsNsisTests(unittest.TestCase):
         self.assertIn("DeleteByHandle($shortcut)", helper)
         self.assertIn("DeleteByHandle($menu)", helper)
         self.assertIn("Assert-ContainedFile $handle $name $canonicalRoot", helper)
+        self.assertIn("FILE_SHARE_READ,", helper)
+        self.assertIn('Delete "$INSTDIR\\uninstall.exe"', template)
+        self.assertNotIn('"uninstall.exe")', helper)
 
     def test_compiles_with_isolated_staging_and_explicit_payload(self):
         output = self.root / "out.exe"

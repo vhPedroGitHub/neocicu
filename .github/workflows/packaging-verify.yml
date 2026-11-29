@@ -265,6 +265,26 @@ jobs:
           }
           Remove-Item -LiteralPath $outsideFile
           Remove-Item -LiteralPath $outsideDir
+          $hardlinkTarget = Join-Path $env:RUNNER_TEMP 'neocicu-hardlink-sentinel.txt'
+          Set-Content -LiteralPath $hardlinkTarget -Value 'hardlink-preserve-me' -NoNewline
+          Remove-Item -LiteralPath $readmePath
+          & $env:ComSpec /d /c "mklink /H `"$readmePath`" `"$hardlinkTarget`""
+          if ($LASTEXITCODE -ne 0) { throw "Could not create known-file hardlink fixture" }
+          $blockedHardlinkUninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($blockedHardlinkUninstall.ExitCode -eq 0) { throw "Uninstaller accepted a multiply-linked known file" }
+          if ((Get-Content -LiteralPath $hardlinkTarget -Raw) -ne 'hardlink-preserve-me') {
+            throw "Uninstaller changed data behind a known-file hardlink"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $installDir 'neocicu.exe')) -or
+              -not (Test-Path -LiteralPath (Join-Path $installDir 'uninstall.exe'))) {
+            throw "Uninstaller partially deleted files before rejecting a hardlink"
+          }
+          Remove-Item -LiteralPath $readmePath
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'neocicu-nsis-input\README.md') -Destination $readmePath
+          if ((Get-Content -LiteralPath $hardlinkTarget -Raw) -ne 'hardlink-preserve-me') {
+            throw "Removing hardlink fixture changed outside sentinel"
+          }
+          Remove-Item -LiteralPath $hardlinkTarget
           Set-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Value 'preserve-me' -NoNewline
           $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Silent NSIS uninstall failed: $($uninstall.ExitCode)" }

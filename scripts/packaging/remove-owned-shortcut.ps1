@@ -57,7 +57,10 @@ public static class NeocicuOwnedPath
 
     public static SafeFileHandle OpenDirectory(string path)
     {
-        return CreateFileW(path, FILE_READ_ATTRIBUTES | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        // Do not share writes or deletes: while this handle is held, the
+        // directory cannot be renamed/replaced and directory entries cannot
+        // be modified by another opener requesting write access.
+        return CreateFileW(path, FILE_READ_ATTRIBUTES | DELETE, FILE_SHARE_READ,
             IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
     }
 
@@ -244,7 +247,7 @@ function Invoke-Uninstall {
         }
 
         $known = @("neocicu.exe", "neocicu-cli.exe", "neocicu-mcp.exe",
-            "LICENSE", "README.md", ".neocicu-shortcut.sha256", "uninstall.exe")
+            "LICENSE", "README.md", ".neocicu-shortcut.sha256")
         foreach ($name in $known) {
             $path = Join-Path $installDir $name
             if ([IO.Directory]::Exists($path)) { throw "Refusing unexpected directory at known install file '$name'." }
@@ -301,9 +304,10 @@ function Invoke-Uninstall {
             # is empty; a concurrent or unrelated entry makes this fail closed.
             try { [NeocicuOwnedPath]::DeleteByHandle($menu) } catch {}
         }
-        # Delete the running uninstaller first; all known paths were already
-        # opened, validated, and locked before any unlink occurs.
-        foreach ($name in @("uninstall.exe", ".neocicu-shortcut.sha256",
+        # NSIS runs the uninstaller from its temporary self-copy by default.
+        # Let its documented Delete instruction remove uninstall.exe only
+        # after this helper exits and releases the root handle.
+        foreach ($name in @(".neocicu-shortcut.sha256",
                 "neocicu.exe", "neocicu-cli.exe", "neocicu-mcp.exe",
                 "LICENSE", "README.md", $rootMarkerName)) {
             if ($handles.ContainsKey($name)) { [NeocicuOwnedPath]::DeleteByHandle($handles[$name]) }

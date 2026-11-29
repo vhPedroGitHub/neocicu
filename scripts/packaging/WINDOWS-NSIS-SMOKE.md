@@ -37,7 +37,8 @@ Ownership is content-based, so a byte-identical replacement with the same
 target cannot be distinguished from the original link.
 
 Before any uninstall deletion, the embedded helper opens the install directory
-and all known files without following reparse points, verifies canonical
+and Start Menu directory without sharing write/delete access, and all known
+payload files without following reparse points; it verifies canonical
 resolved paths remain under the recorded install directory, and holds the
 validated file handles through deletion. Unknown files and unsafe/replaced
 known paths are preserved. A failure after writes may leave a partial fresh
@@ -50,3 +51,11 @@ from the exclusive install directory; unknown files are never recursively
 deleted. An empty Start Menu folder may remain. No elevation prompt or system
 registry entry is used. Remove the VM/runner rather than relying on that
 environment for real work. The NSIS installer is unsigned.
+
+The uninstaller executable itself is not unlinked by PowerShell while running.
+NSIS uses its normal temporary self-copy for uninstall and the native `Delete`
+instruction removes the installed `uninstall.exe` after the helper exits. A
+native Windows CI smoke is required to verify that behavior. The held directory
+handles deny write/delete sharing to prevent parent-directory replacement
+during helper operations; this contention behavior should also be exercised on
+Windows when changing the helper.
