@@ -58,3 +58,31 @@ creation leaves an existing backup untouched; cleanup of temporary files and
 no-clobber semantics depend on the filesystem and tempfile implementation.
 The replacement and backup tests run without OS gating in the existing Linux,
 Windows and macOS CI matrix; local results alone only demonstrate Linux behavior.
+
+## Workspace directories and assemblies
+
+A project directory can contain a `project.ncic-workspace` manifest. The
+workspace API reads and writes the manifest in an existing directory. It uses
+the same temporary-file replacement as `save`. A single manifest keeps the
+schematic and assembly data together. The directory can also hold
+user-managed files, which the workspace API does not scan or change.
+
+The manifest has `format: "neocicu-workspace/1"`, an embedded `project`
+using the standalone v1 schema above, named `variants`, and named
+`bom_groups`. A standalone `.ncic` file imports through
+`Workspace::new(load(path)?)` and starts without assembly metadata. The
+standalone file format and `Project` API remain unchanged.
+
+Sheets and reusable blocks follow the source hierarchy. One sheet definition
+can be instantiated multiple times. Each assembly occurrence uses a
+`path` array of instance IDs from the root plus the stable `component` ID.
+For example, `{"path":["left"],"component":"r1"}` refers only to the
+`r1` component in the `left` instance. An empty path refers to the root sheet.
+
+A named variant supplies an `unpopulated` set. The baseline returned by
+`Workspace::assembly(None)` includes all occurrences. A BOM group lists
+occurrences, and an occurrence can have at most one group. Grouping applies
+across variants and the selected variant filters out unpopulated components
+from the assembly view. Variants and groups never modify the source or its
+electrical netlist. Missing occurrences, ambiguous groups, blank group and
+variant names, and unsupported format versions are reported as errors.

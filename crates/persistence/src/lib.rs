@@ -1,5 +1,8 @@
 //! Versioned JSON persistence of the source design graph. See `docs/PERSISTENCE.md`.
 pub mod library;
+mod workspace;
+
+pub use workspace::{AssemblyComponent, AssemblyVariant, Occurrence, Workspace, WORKSPACE_FILE};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -280,8 +283,7 @@ impl Project {
     }
 }
 
-/// Decode a bounded JSON document and validate it before returning.
-pub fn from_reader(reader: impl Read) -> Result<Project, Error> {
+fn read_document(reader: impl Read) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     reader
         .take((MAX_BYTES + 1) as u64)
@@ -289,8 +291,18 @@ pub fn from_reader(reader: impl Read) -> Result<Project, Error> {
     if bytes.len() > MAX_BYTES {
         return Err(Error::TooLarge);
     }
+    Ok(bytes)
+}
+
+/// Decode a bounded JSON document and validate it before returning.
+pub fn from_reader(reader: impl Read) -> Result<Project, Error> {
+    let bytes = read_document(reader)?;
+    decode_project(&bytes)
+}
+
+fn decode_project(bytes: &[u8]) -> Result<Project, Error> {
     // Inspect the envelope first so even a future schema receives a useful error.
-    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let value: serde_json::Value = serde_json::from_slice(bytes)?;
     let format = value
         .get("format")
         .and_then(|v| v.as_str())
@@ -298,7 +310,7 @@ pub fn from_reader(reader: impl Read) -> Result<Project, Error> {
     if format != FORMAT_ID {
         return Err(Error::UnsupportedFormat(format.into()));
     }
-    let document: Document = serde_json::from_slice(&bytes)?;
+    let document: Document = serde_json::from_slice(bytes)?;
     // Model serde intentionally tolerates unknown fields and enum variants.
     // Reject anything it would discard or reinterpret when saving this format.
     fn preserved(input: &serde_json::Value, output: &serde_json::Value) -> bool {
@@ -329,15 +341,19 @@ pub fn load(path: impl AsRef<Path>) -> Result<Project, Error> {
     from_reader(std::fs::File::open(path)?)
 }
 
-/// Encode deterministically, after validation.
-pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
-    project.validate()?;
-    let mut bytes = serde_json::to_vec_pretty(&Document::from(project))?;
+fn encode_document(value: &impl Serialize) -> Result<Vec<u8>, Error> {
+    let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
     if bytes.len() > MAX_BYTES {
         return Err(Error::TooLarge);
     }
     Ok(bytes)
+}
+
+/// Encode deterministically, after validation.
+pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
+    project.validate()?;
+    encode_document(&Document::from(project))
 }
 
 /// Replace a file using a uniquely created temporary file in the same directory.
@@ -347,9 +363,13 @@ pub fn to_vec(project: &Project) -> Result<Vec<u8>, Error> {
 /// destination has already been replaced, so the original contents are gone.
 pub fn save(path: impl AsRef<Path>, project: &Project) -> Result<(), Error> {
     let bytes = to_vec(project)?;
+    overwrite_document(path.as_ref(), &bytes)
+}
+
+fn overwrite_document(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     write_file(
-        path.as_ref(),
-        &bytes,
+        path,
+        bytes,
         true,
         |file, bytes| {
             file.write_all(bytes)?;
