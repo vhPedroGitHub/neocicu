@@ -229,8 +229,17 @@ impl HistorySession {
             undo_depth: self.history.undo_len(),
             redo_depth: self.history.redo_len(),
             history_limit: self.history.limit(),
-            validation: "structural model validation on the resulting state".into(),
+            validation: validation(tool).into(),
         }
+    }
+}
+
+fn validation(tool: &str) -> &'static str {
+    match tool {
+        EDIT | BATCH_EDIT => "structural model validation on the resulting state",
+        UNDO | REDO => "restored a previously validated snapshot",
+        HISTORY_STATE => "none (read-only)",
+        _ => "none",
     }
 }
 
@@ -288,10 +297,18 @@ mod tests {
         assert!(edited.applied);
         assert_eq!(edited.model.components[0].value, "2k");
         assert_eq!((edited.undo_depth, edited.redo_depth), (1, 0));
+        assert_eq!(
+            edited.validation,
+            "structural model validation on the resulting state"
+        );
 
         let undone = session.call(UNDO, &json!({})).unwrap();
         assert_eq!(undone.model.components[0].value, "1k");
         assert_eq!((undone.undo_depth, undone.redo_depth), (0, 1));
+        assert_eq!(
+            undone.validation,
+            "restored a previously validated snapshot"
+        );
         let redone = session.call(REDO, &Value::Null).unwrap();
         assert_eq!(redone.model.components[0].value, "2k");
         assert_eq!((redone.undo_depth, redone.redo_depth), (1, 0));
@@ -312,6 +329,7 @@ mod tests {
         let state = session.call(HISTORY_STATE, &json!({})).unwrap();
         assert_eq!(state.undo_depth, 1);
         assert!(!state.applied);
+        assert_eq!(state.validation, "none (read-only)");
         let undone = session.call(UNDO, &json!({})).unwrap();
         assert_eq!(undone.model.components[0].value, "1k");
     }

@@ -79,25 +79,35 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    fn has_undo_steps(&self) -> bool {
+        self.history
+            .as_ref()
+            .is_some_and(|history| history.undo_len() > 0)
+    }
+
+    fn has_redo_steps(&self) -> bool {
+        self.history
+            .as_ref()
+            .is_some_and(|history| history.redo_len() > 0)
+    }
+
     fn can_undo(&self) -> bool {
-        self.organizer.is_none()
-            && self
-                .history
-                .as_ref()
-                .is_some_and(|history| history.undo_len() > 0)
+        self.organizer.is_none() && self.has_undo_steps()
     }
 
     fn can_redo(&self) -> bool {
-        self.organizer.is_none()
-            && self
-                .history
-                .as_ref()
-                .is_some_and(|history| history.redo_len() > 0)
+        self.organizer.is_none() && self.has_redo_steps()
     }
 
     fn disabled_reason(&self, action: Action) -> Option<&'static str> {
         match action {
             Action::Undo | Action::Redo if self.history.is_none() => Some("No design open"),
+            Action::Undo if self.organizer.is_some() && self.has_undo_steps() => {
+                Some("Unavailable while Organize Panels is open")
+            }
+            Action::Redo if self.organizer.is_some() && self.has_redo_steps() => {
+                Some("Unavailable while Organize Panels is open")
+            }
             Action::Undo if !self.can_undo() => Some("Nothing to undo"),
             Action::Redo if !self.can_redo() => Some("Nothing to redo"),
             _ => None,
@@ -872,6 +882,10 @@ mod tests {
             .unwrap();
         keys.open_organizer();
         assert!(!keys.shell.can_undo());
+        assert_eq!(
+            keys.shell.disabled_reason(Action::Undo),
+            Some("Unavailable while Organize Panels is open")
+        );
         keys.press(Key::Z, Modifiers::COMMAND);
         assert_eq!(current_value(&keys), "2k");
     }
