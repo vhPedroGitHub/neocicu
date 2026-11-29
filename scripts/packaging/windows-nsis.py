@@ -2,6 +2,7 @@
 """Build an unsigned, per-user Windows NSIS installer from prebuilt x86_64 binaries."""
 
 import argparse
+import base64
 import os
 import re
 import shutil
@@ -57,13 +58,18 @@ def build(bin_dir: Path, output: Path, tag: str, makensis: str) -> None:
         payload.mkdir()
         for name in PAYLOAD_FILES:
             shutil.copyfile(bin_dir / name, payload / name)
-        shutil.copyfile(HERE / HELPER_FILE, payload / HELPER_FILE)
+        helper = base64.b64encode((HERE / HELPER_FILE).read_bytes()).decode("ascii")
+        helper_include = stage / "helper-embed.nsh"
+        with helper_include.open("w", encoding="ascii", newline="\n") as file:
+            for offset in range(0, len(helper), 320):
+                file.write(f'  FileWriteUTF16LE $9 "{helper[offset:offset + 320]}"\n')
         staged_installer = stage / output.name
         command = [
             makensis,
             f"/DOUTPUT={staged_installer}",
             f"/DPAYLOAD={payload}",
             f"/DVERSION={tag[1:]}",
+            f"/DHELPER_EMBED_NSH={helper_include}",
             str(HERE / "neocicu.nsi"),
         ]
         subprocess.run(command, cwd=stage, check=True)

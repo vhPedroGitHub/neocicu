@@ -109,16 +109,26 @@ class WindowsNsisTests(unittest.TestCase):
         self.assertNotIn("RMDir /r", template)
         self.assertNotIn("WriteReg", template)
         self.assertNotIn("DeleteReg", template)
+        self.assertNotIn('Delete "$INSTDIR\\', template)
+        self.assertNotIn('File "${PAYLOAD}\\remove-owned-shortcut.ps1"', template)
+        self.assertIn('!include "${HELPER_EMBED_NSH}"', template)
         helper = SCRIPT.with_name("remove-owned-shortcut.ps1").read_text(encoding="utf-8")
-        self.assertIn("$actualDigest -ne $expectedDigest", helper)
+        self.assertIn("$expectedDigest.Trim().ToLowerInvariant() -eq $actualDigest", helper)
         self.assertIn("$link.TargetPath", helper)
+        self.assertIn("SetFileInformationByHandle", helper)
+        self.assertIn("FILE_FLAG_OPEN_REPARSE_POINT", helper)
+        self.assertIn("DeleteByHandle($shortcut)", helper)
+        self.assertIn("DeleteByHandle($menu)", helper)
+        self.assertIn("Assert-ContainedFile $handle $name $canonicalRoot", helper)
 
     def test_compiles_with_isolated_staging_and_explicit_payload(self):
         output = self.root / "out.exe"
 
         def fake_makensis(command, cwd, check):
             self.assertTrue(Path(cwd, "payload", "neocicu.exe").is_file())
-            self.assertTrue(Path(cwd, "payload", windows_nsis.HELPER_FILE).is_file())
+            helper_include = Path(next(item.removeprefix("/DHELPER_EMBED_NSH=") for item in command if item.startswith("/DHELPER_EMBED_NSH=")))
+            self.assertTrue(helper_include.is_file())
+            self.assertIn("FileWriteUTF16LE", helper_include.read_text(encoding="ascii"))
             staged = Path(next(item.removeprefix("/DOUTPUT=") for item in command if item.startswith("/DOUTPUT=")))
             self.assertTrue(any(item.startswith("/DPAYLOAD=") for item in command))
             self.assertIn("/DVERSION=1.2.3", command)

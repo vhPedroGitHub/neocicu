@@ -29,16 +29,24 @@ temporary per-user location, verify the payload, docs, CLI output, and shortcut,
 and uninstall. Confirm installed known files and the owned shortcut are
 removed, an in-directory sentinel remains, and a replaced unrelated shortcut
 survives uninstall. The uninstaller checks both the shortcut's saved SHA-256
-and target; if it cannot prove ownership, it leaves the link in place.
+and target while holding a delete/write-denying handle, then unlinks through
+that same handle; if it cannot prove ownership, it leaves the link in place.
+The ownership helper is embedded in the installer and uninstaller, not loaded
+from the mutable install directory.
 Ownership is content-based, so a byte-identical replacement with the same
 target cannot be distinguished from the original link.
 
-The uninstaller only removes listed payload paths and attempts non-recursive
-removal of directories; unexpected files are preserved. A failure after writes
-may leave a partial fresh install for manual inspection; there is no rollback,
+Before any uninstall deletion, the embedded helper opens the install directory
+and all known files without following reparse points, verifies canonical
+resolved paths remain under the recorded install directory, and holds the
+validated file handles through deletion. Unknown files and unsafe/replaced
+known paths are preserved. A failure after writes may leave a partial fresh
+install for manual inspection; there is no rollback,
 upgrade, relocation, registry integration, signing, or automatic cleanup of
 user data. A changed/corrupt shortcut or unavailable PowerShell helper is
-preserved rather than guessed at. Known payload filenames are removed from the
-exclusive install directory; unknown files are never recursively deleted. No
-elevation prompt or system registry entry is used. Remove the VM/runner rather
-than relying on that environment for real work. The NSIS installer is unsigned.
+preserved rather than guessed at; if the embedded helper cannot run, uninstall
+fails closed before deleting payloads. Known payload filenames are removed
+from the exclusive install directory; unknown files are never recursively
+deleted. An empty Start Menu folder may remain. No elevation prompt or system
+registry entry is used. Remove the VM/runner rather than relying on that
+environment for real work. The NSIS installer is unsigned.

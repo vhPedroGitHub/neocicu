@@ -11,8 +11,26 @@ UninstPage instfiles
 
 !define START_MENU_DIR "$SMPROGRAMS\Neocicu"
 !define START_MENU_LINK "${START_MENU_DIR}\Neocicu.lnk"
-!define SHORTCUT_HELPER "$INSTDIR\remove-owned-shortcut.ps1"
 !define SHORTCUT_MARKER "$INSTDIR\.neocicu-shortcut.sha256"
+!define ROOT_MARKER "$INSTDIR\.neocicu-install-root"
+
+; Embed the ownership helper in the compiled installer/uninstaller. Never run a
+; script loaded from the install directory, which may have been replaced.
+!macro RunOwnershipHelper MODE FAILURE_LABEL
+  InitPluginsDir
+  FileOpen $9 "$PLUGINSDIR\neocicu-helper.b64" w
+  IfErrors ${FAILURE_LABEL}
+  !include "${HELPER_EMBED_NSH}"
+  FileClose $9
+  IfErrors ${FAILURE_LABEL}
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_MODE", w "${MODE}") i.r1'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_INSTALL_DIR", w "$INSTDIR") i.r1'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_SHORTCUT_PATH", w "${START_MENU_LINK}") i.r1'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_SHORTCUT_MARKER", w "${SHORTCUT_MARKER}") i.r1'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_ROOT_MARKER", w "${ROOT_MARKER}") i.r1'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "NEOCICU_HELPER_B64", w "$PLUGINSDIR\neocicu-helper.b64") i.r1'
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$code=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([IO.File]::ReadAllText($$env:NEOCICU_HELPER_B64,[Text.Encoding]::Unicode).Trim())); & ([ScriptBlock]::Create($$code))"' $0
+!macroend
 
 !macro PreflightInstall
   ; Check both shared locations before creating either. GetFileAttributesW also
@@ -65,12 +83,11 @@ start_menu_dir_created:
   IfErrors install_failed
   File "${PAYLOAD}\README.md"
   IfErrors install_failed
-  File "${PAYLOAD}\remove-owned-shortcut.ps1"
-  IfErrors install_failed
-
   ; Helper creates the link without replacing an existing file and stores its
   ; SHA-256 identity for a later ownership check during uninstall.
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SHORTCUT_HELPER}" -Mode Install -ShortcutPath "${START_MENU_LINK}" -ExpectedTarget "$INSTDIR\neocicu.exe" -MarkerPath "${SHORTCUT_MARKER}"' $0
+  SetOutPath "$TEMP"
+  IfErrors install_failed
+  !insertmacro RunOwnershipHelper "Install" install_failed
   IntCmp $0 0 shortcut_created install_failed
 
 shortcut_created:
@@ -98,17 +115,17 @@ install_done:
 SectionEnd
 
 Section "Uninstall"
-  ; The helper deletes only the exact shortcut created by this install. If the
-  ; link changed or ownership cannot be verified, it is deliberately preserved.
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${SHORTCUT_HELPER}" -Mode Uninstall -ShortcutPath "${START_MENU_LINK}" -ExpectedTarget "$INSTDIR\neocicu.exe" -MarkerPath "${SHORTCUT_MARKER}"' $0
-  RMDir "${START_MENU_DIR}"
-  Delete "$INSTDIR\neocicu.exe"
-  Delete "$INSTDIR\neocicu-cli.exe"
-  Delete "$INSTDIR\neocicu-mcp.exe"
-  Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\README.md"
-  Delete "$INSTDIR\remove-owned-shortcut.ps1"
-  Delete "${SHORTCUT_MARKER}"
-  Delete "$INSTDIR\uninstall.exe"
+  ; All removals occur from handles opened without write/delete sharing after
+  ; verifying the root and child paths are regular files inside that root.
+  SetOutPath "$TEMP"
+  !insertmacro RunOwnershipHelper "Uninstall" uninstall_failed
+  IntCmp $0 0 uninstall_complete uninstall_failed uninstall_failed
+
+uninstall_failed:
+  SetErrorLevel 3
+  MessageBox MB_ICONSTOP|MB_OK "Neocicu uninstall failed or was incomplete; inspect the remaining install files before retrying."
+  Abort
+
+uninstall_complete:
   RMDir "$INSTDIR"
 SectionEnd

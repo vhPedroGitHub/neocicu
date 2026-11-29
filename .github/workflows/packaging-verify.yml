@@ -143,6 +143,43 @@ jobs:
           if (Test-Path -LiteralPath $menuCollisionTarget) { throw "Rejected Start Menu collision created the install directory" }
           Remove-Item -LiteralPath $shortcut
           Remove-Item -LiteralPath $shortcutDir
+
+          $rootGuard = Join-Path $env:RUNNER_TEMP 'neocicu-root-reparse-smoke'
+          $rootBackup = "$rootGuard-original"
+          $outsideRoot = Join-Path $env:RUNNER_TEMP 'neocicu-root-reparse-target'
+          if ((Test-Path -LiteralPath $rootGuard) -or (Test-Path -LiteralPath $rootBackup) -or
+              (Test-Path -LiteralPath $outsideRoot)) { throw "Root-reparse fixture path already exists" }
+          $guardInstall = Start-Process -FilePath $installer -ArgumentList "/S /D=$rootGuard" -Wait -PassThru
+          if ($guardInstall.ExitCode -ne 0) { throw "Root-reparse fixture install failed: $($guardInstall.ExitCode)" }
+          Move-Item -LiteralPath $rootGuard -Destination $rootBackup
+          New-Item -ItemType Directory -Path $outsideRoot | Out-Null
+          $outsideRootSentinel = Join-Path $outsideRoot 'LICENSE'
+          Set-Content -LiteralPath $outsideRootSentinel -Value 'root-outside-preserve-me' -NoNewline
+          New-Item -ItemType Junction -Path $rootGuard -Target $outsideRoot | Out-Null
+          $rootReparseUninstall = Start-Process -FilePath (Join-Path $rootBackup 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($rootReparseUninstall.ExitCode -eq 0) { throw "Uninstaller accepted a reparse-point install directory" }
+          if ((Get-Content -LiteralPath $outsideRootSentinel -Raw) -ne 'root-outside-preserve-me') {
+            throw "Uninstaller changed data behind install-directory junction"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $rootBackup 'neocicu.exe')) -or
+              -not (Test-Path -LiteralPath (Join-Path $rootBackup 'uninstall.exe'))) {
+            throw "Uninstaller deleted original files before rejecting install-directory junction"
+          }
+          & $env:ComSpec /d /c "rmdir `"$rootGuard`""
+          if ($LASTEXITCODE -ne 0) { throw "Could not remove install-directory junction fixture" }
+          Move-Item -LiteralPath $rootBackup -Destination $rootGuard
+          $guardCleanup = Start-Process -FilePath (Join-Path $rootGuard 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($guardCleanup.ExitCode -ne 0) { throw "Restored root-reparse fixture cleanup failed: $($guardCleanup.ExitCode)" }
+          if (Test-Path -LiteralPath $rootGuard) { throw "Root-reparse fixture left known files behind" }
+          if ((Get-Content -LiteralPath $outsideRootSentinel -Raw) -ne 'root-outside-preserve-me') {
+            throw "Root-reparse fixture cleanup changed outside sentinel"
+          }
+          if (Test-Path -LiteralPath $shortcutDir) {
+            if (Get-ChildItem -LiteralPath $shortcutDir -Force) { throw "Root-reparse cleanup left Start Menu contents" }
+            Remove-Item -LiteralPath $shortcutDir
+          }
+          Remove-Item -LiteralPath $outsideRootSentinel
+          Remove-Item -LiteralPath $outsideRoot
       # Linux unsigned .deb (T-801). Reuses scripts/package-deb.sh.
       - name: Package .deb (Linux amd64, unsigned)
         if: matrix.os == 'ubuntu-latest'
@@ -194,7 +231,7 @@ jobs:
           # NSIS requires /D to be the last argument and unquoted.
           $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Silent NSIS install failed: $($install.ExitCode)" }
-          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'remove-owned-shortcut.ps1', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', '.neocicu-install-root', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
             if (-not (Test-Path -LiteralPath (Join-Path $installDir $name) -PathType Leaf)) {
               throw "Installed file missing: $name"
             }
@@ -204,10 +241,34 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or ($cliOutput -join "`n") -notmatch 'neocicu-cli scaffold') {
             throw "Installed CLI smoke failed: $cliOutput"
           }
+          $outsideDir = Join-Path $env:RUNNER_TEMP 'neocicu-junction-target'
+          New-Item -ItemType Directory -Path $outsideDir | Out-Null
+          $outsideFile = Join-Path $outsideDir 'sentinel.txt'
+          Set-Content -LiteralPath $outsideFile -Value 'outside-preserve-me' -NoNewline
+          $readmePath = Join-Path $installDir 'README.md'
+          Remove-Item -LiteralPath $readmePath
+          New-Item -ItemType Junction -Path $readmePath -Target $outsideDir | Out-Null
+          $blockedUninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($blockedUninstall.ExitCode -eq 0) { throw "Uninstaller accepted a known-file junction" }
+          if ((Get-Content -LiteralPath $outsideFile -Raw) -ne 'outside-preserve-me') {
+            throw "Uninstaller changed data behind a known-file junction"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $installDir 'neocicu.exe')) -or
+              -not (Test-Path -LiteralPath (Join-Path $installDir 'uninstall.exe'))) {
+            throw "Uninstaller partially deleted files before rejecting the known-file junction"
+          }
+          & $env:ComSpec /d /c "rmdir `"$readmePath`""
+          if ($LASTEXITCODE -ne 0) { throw "Could not remove disposable junction fixture" }
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'neocicu-nsis-input\README.md') -Destination $readmePath
+          if ((Get-Content -LiteralPath $outsideFile -Raw) -ne 'outside-preserve-me') {
+            throw "Removing junction fixture changed outside sentinel"
+          }
+          Remove-Item -LiteralPath $outsideFile
+          Remove-Item -LiteralPath $outsideDir
           Set-Content -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt') -Value 'preserve-me' -NoNewline
           $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Silent NSIS uninstall failed: $($uninstall.ExitCode)" }
-          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', 'remove-owned-shortcut.ps1', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
+          foreach ($name in @('neocicu.exe', 'neocicu-cli.exe', 'neocicu-mcp.exe', 'LICENSE', 'README.md', '.neocicu-install-root', '.neocicu-shortcut.sha256', 'uninstall.exe')) {
             if (Test-Path -LiteralPath (Join-Path $installDir $name)) { throw "Uninstall left installed file: $name" }
           }
           if (Test-Path -LiteralPath $shortcut) { throw "Uninstall left Start Menu shortcut" }
@@ -220,6 +281,10 @@ jobs:
           Remove-Item -LiteralPath (Join-Path $installDir 'unrelated-sentinel.txt')
           if (Get-ChildItem -LiteralPath $installDir -Force) { throw "Uninstall left unexpected files" }
           Remove-Item -LiteralPath $installDir
+          if (Test-Path -LiteralPath $shortcutDir) {
+            if (Get-ChildItem -LiteralPath $shortcutDir -Force) { throw "Uninstall left unexpected Start Menu contents" }
+            Remove-Item -LiteralPath $shortcutDir
+          }
 
           # Replacing the owned shortcut with another valid .lnk must not make
           # the uninstaller delete that unrelated replacement.
