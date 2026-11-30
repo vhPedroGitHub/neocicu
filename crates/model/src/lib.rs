@@ -119,6 +119,7 @@ pub mod parameter;
 pub mod pin;
 pub mod reference;
 pub mod source;
+pub mod source_evaluator;
 pub mod units;
 
 pub use component::{Component, ComponentId, COMPONENT_SCHEMA_VERSION};

@@ -1,0 +1,20 @@
+T-302 L1 asymmetric cross-coupled NPN latch (Q2 selected by bias swap)
+.temp 27
+.options plotwinsize=0 numdgt=15 nopage gmin=0 itl1=200
+VCC vcc 0 DC 5
+RC1 vcc c1 10k
+RC2 vcc c2 10k
+RB1 c2 b1 100k
+RB2 c1 b2 100k
+RBIAS vcc b2 10k
+Q1 c1 b1 0 QNEM
+Q2 c2 b2 0 QNEM
+.model QNEM NPN(IS=1e-16 BF=100 BR=1 NF=1 NR=1 VAF=1e12 VAR=1e12 RB=0 RC=0 RE=0 IRB=0 CJE=0 CJC=0 TF=0 TR=0)
+.op
+.control
+set noaskquit
+run
+print v(c1) v(c2) v(b1) v(b2)
+quit
+.endc
+.end

@@ -3631,6 +3631,11 @@ mod tests {
             let report = solve_with_aids(&devices, short, aids).unwrap();
             let v_c1 = report.operating_point.node_voltages[&c1];
             let v_c2 = report.operating_point.node_voltages[&c2];
+            // Captured ngspice-42 L1 Q1-selected reference; the native BJT
+            // mapping caveat is documented, so these check the selected
+            // operating branch/voltages, not full transistor equivalence.
+            assert!((v_c1 - 0.02938068).abs() < 5e-5);
+            assert!((v_c2 - 4.616612).abs() < 5e-5);
             assert!(v_c1 < 1.5, "Q1 selected on: Vc1={v_c1}");
             assert!(v_c2 > 3.5, "Q2 selected off: Vc2={v_c2}");
             assert!(report.attempts.iter().all(|attempt| {
@@ -3700,6 +3705,9 @@ mod tests {
         .unwrap();
         let v_c1 = report.operating_point.node_voltages[&c1];
         let v_c2 = report.operating_point.node_voltages[&c2];
+        // Captured ngspice-42 L1 Q2-selected reference (see fixtures/ngspice42-op.txt).
+        assert!((v_c1 - 4.616612).abs() < 5e-5);
+        assert!((v_c2 - 0.02938068).abs() < 5e-5);
         assert!(v_c1 > 3.5, "Q1 selected off: Vc1={v_c1}");
         assert!(v_c2 < 1.5, "Q2 selected on: Vc2={v_c2}");
         let voltages = &report.operating_point.node_voltages;
@@ -3775,6 +3783,114 @@ mod tests {
         .unwrap();
         assert!((driven.node_voltages[&source_node] - 1.0).abs() < 1e-12);
         assert!((driven.branch_currents[&id("V1")] + 1e-30).abs() < 1e-42);
+    }
+
+    #[test]
+    fn ngspice42_defensible_operating_points_match_captured_reference_table() {
+        // References are copied from the ngspice-42 batch log in
+        // tests/fixtures/ngspice42-op.txt. 5e-5 V / 1e-8 A absolute floors
+        // cover printed-log truncation; relative tolerance is 2e-5.
+        // MOS1 is the channel-only Level-1 boundary (body tied to source);
+        // diode comparison allows ngspice's model/temp constants to differ
+        // slightly from the explicitly pinned Neocicu thermal voltage.
+        let supply = net("ref_supply");
+        let output = net("ref_output");
+        let diode_case = vec![
+            Device::VoltageSource {
+                id: id("ref_v1"),
+                positive: supply.clone(),
+                negative: NetId::Ground,
+                voltage: 5.0,
+            },
+            Device::Resistor {
+                id: id("ref_r1"),
+                positive: supply,
+                negative: output.clone(),
+                resistance_ohms: 1_000.0,
+            },
+            diode("ref_d1", output.clone(), NetId::Ground),
+        ];
+
+        let dd = net("ref_dd");
+        let d = net("ref_d");
+        let g = net("ref_g");
+        let nmos = vec![
+            Device::VoltageSource {
+                id: id("ref_vdd"),
+                positive: dd.clone(),
+                negative: NetId::Ground,
+                voltage: 5.0,
+            },
+            Device::Resistor {
+                id: id("ref_rg"),
+                positive: dd.clone(),
+                negative: g.clone(),
+                resistance_ohms: 1e6,
+            },
+            Device::Resistor {
+                id: id("ref_rd"),
+                positive: dd.clone(),
+                negative: d.clone(),
+                resistance_ohms: 10e3,
+            },
+            Device::MosfetN {
+                id: id("ref_mn"),
+                drain: d.clone(),
+                gate: g.clone(),
+                source: NetId::Ground,
+                body: NetId::Ground,
+                model: mosfet_model(false, 0.0),
+            },
+        ];
+
+        let ddp = net("ref_ddp");
+        let dp = net("ref_dp");
+        let gp = net("ref_gp");
+        let pmos = vec![
+            Device::VoltageSource {
+                id: id("ref_vddp"),
+                positive: ddp.clone(),
+                negative: NetId::Ground,
+                voltage: 5.0,
+            },
+            Device::Resistor {
+                id: id("ref_rgp"),
+                positive: gp.clone(),
+                negative: NetId::Ground,
+                resistance_ohms: 1e6,
+            },
+            Device::Resistor {
+                id: id("ref_rdp"),
+                positive: dp.clone(),
+                negative: NetId::Ground,
+                resistance_ohms: 10e3,
+            },
+            Device::MosfetP {
+                id: id("ref_mp"),
+                drain: dp.clone(),
+                gate: gp.clone(),
+                source: ddp.clone(),
+                body: ddp,
+                model: mosfet_model(true, 0.0),
+            },
+        ];
+
+        let cases = [
+            ("D1 diode clamp V(out)", diode_case, output, 0.6928910),
+            ("M1 NMOS Level-1 V(d)", nmos, d, 0.5948752),
+            ("M2 PMOS Level-1 V(d)", pmos, dp, 4.405125),
+        ];
+        for (label, devices, observed, reference) in cases {
+            let report = solve(&devices, tight_options())
+                .unwrap_or_else(|error| panic!("{label}: solve failed: {error:?}"));
+            let actual = report.node_voltages[&observed];
+            let error = (actual - reference).abs();
+            let tolerance = 5e-5_f64.max(2e-5 * reference.abs());
+            assert!(
+                error <= tolerance,
+                "{label}: actual={actual:.12e}, ngspice-42={reference:.12e}, error={error:.3e}, tolerance={tolerance:.3e}"
+            );
+        }
     }
 
     #[test]
