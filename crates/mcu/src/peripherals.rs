@@ -24,29 +24,74 @@ pub struct GpioPort {
 
 impl GpioPort {
     pub fn new(width: u8) -> Result<Self, McuError> {
-        if !(1..=32).contains(&width) { return Err(McuError::Backend("GPIO width must be 1..=32".into())); }
-        Ok(Self { width, direction: 0, output: 0, pull_up: 0, pull_down: 0, external: vec![LogicLevel::HighImpedance; width as usize] })
+        if !(1..=32).contains(&width) {
+            return Err(McuError::Backend("GPIO width must be 1..=32".into()));
+        }
+        Ok(Self {
+            width,
+            direction: 0,
+            output: 0,
+            pull_up: 0,
+            pull_down: 0,
+            external: vec![LogicLevel::HighImpedance; width as usize],
+        })
     }
-    fn mask(&self) -> u32 { if self.width == 32 { u32::MAX } else { (1u32 << self.width) - 1 } }
+    fn mask(&self) -> u32 {
+        if self.width == 32 {
+            u32::MAX
+        } else {
+            (1u32 << self.width) - 1
+        }
+    }
     pub fn pin_level(&self, pin: u8) -> Result<LogicLevel, McuError> {
-        if pin >= self.width { return Err(McuError::InvalidPin(crate::PinNumber(pin as u16))); }
+        if pin >= self.width {
+            return Err(McuError::InvalidPin(crate::PinNumber(pin as u16)));
+        }
         let bit = 1u32 << pin;
-        if self.direction & bit != 0 { Ok(if self.output & bit != 0 { LogicLevel::High } else { LogicLevel::Low }) }
-        else if self.external[pin as usize] != LogicLevel::HighImpedance { Ok(self.external[pin as usize]) }
-        else if self.pull_up & bit != 0 && self.pull_down & bit != 0 { Ok(LogicLevel::Unknown) }
-        else if self.pull_up & bit != 0 { Ok(LogicLevel::High) }
-        else if self.pull_down & bit != 0 { Ok(LogicLevel::Low) }
-        else { Ok(LogicLevel::HighImpedance) }
+        if self.direction & bit != 0 {
+            Ok(if self.output & bit != 0 {
+                LogicLevel::High
+            } else {
+                LogicLevel::Low
+            })
+        } else if self.external[pin as usize] != LogicLevel::HighImpedance {
+            Ok(self.external[pin as usize])
+        } else if self.pull_up & bit != 0 && self.pull_down & bit != 0 {
+            Ok(LogicLevel::Unknown)
+        } else if self.pull_up & bit != 0 {
+            Ok(LogicLevel::High)
+        } else if self.pull_down & bit != 0 {
+            Ok(LogicLevel::Low)
+        } else {
+            Ok(LogicLevel::HighImpedance)
+        }
     }
     fn input_register(&self) -> u32 {
-        (0..self.width).fold(0, |value, pin| value | if self.pin_level(pin) == Ok(LogicLevel::High) { 1 << pin } else { 0 })
+        (0..self.width).fold(0, |value, pin| {
+            value
+                | if self.pin_level(pin) == Ok(LogicLevel::High) {
+                    1 << pin
+                } else {
+                    0
+                }
+        })
     }
 }
 
 impl Peripheral for GpioPort {
-    fn name(&self) -> &'static str { "gpio" }
-    fn reset(&mut self) { self.direction = 0; self.output = 0; self.pull_up = 0; self.pull_down = 0; self.external.fill(LogicLevel::HighImpedance); }
-    fn advance(&mut self, _: CycleCount) -> Result<(), McuError> { Ok(()) }
+    fn name(&self) -> &'static str {
+        "gpio"
+    }
+    fn reset(&mut self) {
+        self.direction = 0;
+        self.output = 0;
+        self.pull_up = 0;
+        self.pull_down = 0;
+        self.external.fill(LogicLevel::HighImpedance);
+    }
+    fn advance(&mut self, _: CycleCount) -> Result<(), McuError> {
+        Ok(())
+    }
     fn read_register(&mut self, offset: u32) -> Result<u32, McuError> {
         match offset {
             gpio_register::DATA => Ok(self.input_register()),
@@ -67,12 +112,16 @@ impl Peripheral for GpioPort {
         }
         Ok(())
     }
-    fn interrupt_lines(&self) -> Vec<Interrupt> { Vec::new() }
+    fn interrupt_lines(&self) -> Vec<Interrupt> {
+        Vec::new()
+    }
 }
 
 impl GpioPort {
     pub fn set_external(&mut self, pin: u8, level: LogicLevel) -> Result<(), McuError> {
-        let Some(slot) = self.external.get_mut(pin as usize) else { return Err(McuError::InvalidPin(crate::PinNumber(pin as u16))); };
+        let Some(slot) = self.external.get_mut(pin as usize) else {
+            return Err(McuError::InvalidPin(crate::PinNumber(pin as u16)));
+        };
         *slot = level;
         Ok(())
     }
@@ -100,12 +149,25 @@ pub struct Timer16 {
 
 impl Timer16 {
     pub fn new(interrupt_line: u32, priority: u8) -> Self {
-        Self { count: 0, compare: u16::MAX, enabled: false, pending: false, interrupt_line, priority }
+        Self {
+            count: 0,
+            compare: u16::MAX,
+            enabled: false,
+            pending: false,
+            interrupt_line,
+            priority,
+        }
     }
-    pub fn clear_interrupt(&mut self) { self.pending = false; }
+    pub fn clear_interrupt(&mut self) {
+        self.pending = false;
+    }
     fn cycles_until_compare(&self) -> u64 {
         let distance = self.compare.wrapping_sub(self.count) as u64;
-        if distance == 0 { 1 << 16 } else { distance }
+        if distance == 0 {
+            1 << 16
+        } else {
+            distance
+        }
     }
 }
 
@@ -140,9 +202,16 @@ pub struct Uart {
 }
 
 impl Uart {
-    pub fn new(tx_capacity: usize, rx_capacity: usize, interrupt_line: u32, priority: u8) -> Result<Self, McuError> {
+    pub fn new(
+        tx_capacity: usize,
+        rx_capacity: usize,
+        interrupt_line: u32,
+        priority: u8,
+    ) -> Result<Self, McuError> {
         if tx_capacity == 0 || rx_capacity == 0 {
-            return Err(McuError::Backend("UART FIFO capacities must be positive".into()));
+            return Err(McuError::Backend(
+                "UART FIFO capacities must be positive".into(),
+            ));
         }
         Ok(Self {
             divisor: 1,
@@ -162,16 +231,23 @@ impl Uart {
 
     /// Inject a completed byte from an external serial peer.
     pub fn receive_byte(&mut self, byte: u8) {
-        if self.rx_fifo.len() == self.rx_capacity { self.overrun = true; }
-        else { self.rx_fifo.push_back(byte); }
+        if self.rx_fifo.len() == self.rx_capacity {
+            self.overrun = true;
+        } else {
+            self.rx_fifo.push_back(byte);
+        }
     }
 
     /// Remove one fully transmitted byte from the serial output queue.
-    pub fn take_transmitted(&mut self) -> Option<u8> { self.tx_wire.pop_front() }
+    pub fn take_transmitted(&mut self) -> Option<u8> {
+        self.tx_wire.pop_front()
+    }
 }
 
 impl Peripheral for Uart {
-    fn name(&self) -> &'static str { "uart-8n1" }
+    fn name(&self) -> &'static str {
+        "uart-8n1"
+    }
     fn reset(&mut self) {
         self.enabled = false;
         self.tx_fifo.clear();
@@ -182,30 +258,50 @@ impl Peripheral for Uart {
         self.overrun = false;
     }
     fn advance(&mut self, cycles: CycleCount) -> Result<(), McuError> {
-        if !self.enabled { return Ok(()); }
+        if !self.enabled {
+            return Ok(());
+        }
         let mut remaining = cycles.0;
         while remaining > 0 {
             if self.tx_cycles_remaining == 0 {
                 if let Some(byte) = self.tx_fifo.pop_front() {
                     self.tx_shift = Some(byte);
                     self.tx_cycles_remaining = u64::from(self.divisor).saturating_mul(10);
-                } else { break; }
+                } else {
+                    break;
+                }
             }
             let elapsed = remaining.min(self.tx_cycles_remaining);
             remaining -= elapsed;
             self.tx_cycles_remaining -= elapsed;
             if self.tx_cycles_remaining == 0 {
-                if let Some(byte) = self.tx_shift.take() { self.tx_wire.push_back(byte); }
+                if let Some(byte) = self.tx_shift.take() {
+                    self.tx_wire.push_back(byte);
+                }
             }
         }
         Ok(())
     }
     fn read_register(&mut self, offset: u32) -> Result<u32, McuError> {
         match offset {
-            uart_register::DATA => self.rx_fifo.pop_front().map(u32::from).ok_or(McuError::InvalidAddress),
-            uart_register::STATUS => Ok((if !self.rx_fifo.is_empty() { uart_register::RX_READY } else { 0 })
-                | (if self.tx_fifo.len() < self.tx_capacity { uart_register::TX_READY } else { 0 })
-                | (if self.overrun { uart_register::OVERRUN } else { 0 })),
+            uart_register::DATA => self
+                .rx_fifo
+                .pop_front()
+                .map(u32::from)
+                .ok_or(McuError::InvalidAddress),
+            uart_register::STATUS => Ok((if !self.rx_fifo.is_empty() {
+                uart_register::RX_READY
+            } else {
+                0
+            }) | (if self.tx_fifo.len() < self.tx_capacity {
+                uart_register::TX_READY
+            } else {
+                0
+            }) | (if self.overrun {
+                uart_register::OVERRUN
+            } else {
+                0
+            })),
             uart_register::CONTROL => Ok(u32::from(self.enabled)),
             uart_register::DIVISOR => Ok(self.divisor),
             _ => Err(McuError::InvalidAddress),
@@ -213,19 +309,25 @@ impl Peripheral for Uart {
     }
     fn write_register(&mut self, offset: u32, value: u32) -> Result<(), McuError> {
         match offset {
-            uart_register::DATA if self.enabled && self.tx_fifo.len() < self.tx_capacity => self.tx_fifo.push_back(value as u8),
+            uart_register::DATA if self.enabled && self.tx_fifo.len() < self.tx_capacity => {
+                self.tx_fifo.push_back(value as u8)
+            }
             uart_register::DATA => return Err(McuError::InvalidBudget),
             uart_register::CONTROL => self.enabled = value & uart_register::ENABLE != 0,
             uart_register::DIVISOR if value > 0 => self.divisor = value,
             uart_register::DIVISOR => return Err(McuError::InvalidBudget),
             uart_register::STATUS if value & uart_register::OVERRUN != 0 => self.overrun = false,
-            uart_register::STATUS => {},
+            uart_register::STATUS => {}
             _ => return Err(McuError::InvalidAddress),
         }
         Ok(())
     }
     fn interrupt_lines(&self) -> Vec<Interrupt> {
-        vec![Interrupt { line: self.interrupt_line, priority: self.priority, asserted: !self.rx_fifo.is_empty() }]
+        vec![Interrupt {
+            line: self.interrupt_line,
+            priority: self.priority,
+            asserted: !self.rx_fifo.is_empty(),
+        }]
     }
 }
 
@@ -253,18 +355,36 @@ pub struct Adc {
 
 impl Adc {
     pub fn new(bits: u8, low: f64, high: f64, latency_cycles: u64) -> Result<Self, McuError> {
-        if !(1..=24).contains(&bits) || !low.is_finite() || !high.is_finite() || high <= low || latency_cycles == 0 {
-            return Err(McuError::Backend("invalid ADC resolution, reference, or latency".into()));
+        if !(1..=24).contains(&bits)
+            || !low.is_finite()
+            || !high.is_finite()
+            || high <= low
+            || latency_cycles == 0
+        {
+            return Err(McuError::Backend(
+                "invalid ADC resolution, reference, or latency".into(),
+            ));
         }
-        Ok(Self { bits, reference_high_volts: high, reference_low_volts: low, latency_cycles,
-            remaining_cycles: 0, result: 0, ready: false, pending_code: 0 })
+        Ok(Self {
+            bits,
+            reference_high_volts: high,
+            reference_low_volts: low,
+            latency_cycles,
+            remaining_cycles: 0,
+            result: 0,
+            ready: false,
+            pending_code: 0,
+        })
     }
 
     pub fn start_conversion(&mut self, volts: f64) -> Result<(), McuError> {
-        if !volts.is_finite() || self.remaining_cycles > 0 { return Err(McuError::InvalidBudget); }
+        if !volts.is_finite() || self.remaining_cycles > 0 {
+            return Err(McuError::InvalidBudget);
+        }
         let levels = (1u32 << self.bits) - 1;
         let normalized = ((volts - self.reference_low_volts)
-            / (self.reference_high_volts - self.reference_low_volts)).clamp(0.0, 1.0);
+            / (self.reference_high_volts - self.reference_low_volts))
+            .clamp(0.0, 1.0);
         self.pending_code = (normalized * levels as f64).round() as u32;
         self.remaining_cycles = self.latency_cycles;
         self.ready = false;
@@ -273,21 +393,33 @@ impl Adc {
 }
 
 impl Peripheral for Adc {
-    fn name(&self) -> &'static str { "ideal-adc" }
-    fn reset(&mut self) { self.remaining_cycles = 0; self.result = 0; self.ready = false; self.pending_code = 0; }
+    fn name(&self) -> &'static str {
+        "ideal-adc"
+    }
+    fn reset(&mut self) {
+        self.remaining_cycles = 0;
+        self.result = 0;
+        self.ready = false;
+        self.pending_code = 0;
+    }
     fn advance(&mut self, cycles: CycleCount) -> Result<(), McuError> {
         if self.remaining_cycles > 0 {
             if cycles.0 >= self.remaining_cycles {
                 self.remaining_cycles = 0;
                 self.result = self.pending_code;
                 self.ready = true;
-            } else { self.remaining_cycles -= cycles.0; }
+            } else {
+                self.remaining_cycles -= cycles.0;
+            }
         }
         Ok(())
     }
     fn read_register(&mut self, offset: u32) -> Result<u32, McuError> {
         match offset {
-            adc_register::DATA => { self.ready = false; Ok(self.result) }
+            adc_register::DATA => {
+                self.ready = false;
+                Ok(self.result)
+            }
             adc_register::CONTROL => Ok(0),
             adc_register::STATUS => Ok(if self.ready { adc_register::READY } else { 0 }),
             _ => Err(McuError::InvalidAddress),
@@ -300,7 +432,9 @@ impl Peripheral for Adc {
             _ => Err(McuError::InvalidAddress),
         }
     }
-    fn interrupt_lines(&self) -> Vec<Interrupt> { Vec::new() }
+    fn interrupt_lines(&self) -> Vec<Interrupt> {
+        Vec::new()
+    }
 }
 
 /// Ideal unipolar DAC code-to-voltage conversion. The resolved output voltage
@@ -316,9 +450,16 @@ pub struct Dac {
 impl Dac {
     pub fn new(bits: u8, low: f64, high: f64) -> Result<Self, McuError> {
         if !(1..=24).contains(&bits) || !low.is_finite() || !high.is_finite() || high <= low {
-            return Err(McuError::Backend("invalid DAC resolution or reference".into()));
+            return Err(McuError::Backend(
+                "invalid DAC resolution or reference".into(),
+            ));
         }
-        Ok(Self { bits, low_volts: low, high_volts: high, code: 0 })
+        Ok(Self {
+            bits,
+            low_volts: low,
+            high_volts: high,
+            code: 0,
+        })
     }
     pub fn output_volts(&self) -> f64 {
         let levels = ((1u32 << self.bits) - 1) as f64;
@@ -327,26 +468,49 @@ impl Dac {
 }
 
 impl Peripheral for Dac {
-    fn name(&self) -> &'static str { "ideal-dac" }
-    fn reset(&mut self) { self.code = 0; }
-    fn advance(&mut self, _: CycleCount) -> Result<(), McuError> { Ok(()) }
+    fn name(&self) -> &'static str {
+        "ideal-dac"
+    }
+    fn reset(&mut self) {
+        self.code = 0;
+    }
+    fn advance(&mut self, _: CycleCount) -> Result<(), McuError> {
+        Ok(())
+    }
     fn read_register(&mut self, offset: u32) -> Result<u32, McuError> {
-        if offset == adc_register::DATA { Ok(self.code) } else { Err(McuError::InvalidAddress) }
+        if offset == adc_register::DATA {
+            Ok(self.code)
+        } else {
+            Err(McuError::InvalidAddress)
+        }
     }
     fn write_register(&mut self, offset: u32, value: u32) -> Result<(), McuError> {
-        if offset != adc_register::DATA { return Err(McuError::InvalidAddress); }
+        if offset != adc_register::DATA {
+            return Err(McuError::InvalidAddress);
+        }
         self.code = value.min((1u32 << self.bits) - 1);
         Ok(())
     }
-    fn interrupt_lines(&self) -> Vec<Interrupt> { Vec::new() }
+    fn interrupt_lines(&self) -> Vec<Interrupt> {
+        Vec::new()
+    }
 }
 
 impl Peripheral for Timer16 {
-    fn name(&self) -> &'static str { "timer16" }
-    fn reset(&mut self) { self.count = 0; self.compare = u16::MAX; self.enabled = false; self.pending = false; }
+    fn name(&self) -> &'static str {
+        "timer16"
+    }
+    fn reset(&mut self) {
+        self.count = 0;
+        self.compare = u16::MAX;
+        self.enabled = false;
+        self.pending = false;
+    }
     fn advance(&mut self, cycles: CycleCount) -> Result<(), McuError> {
         if self.enabled {
-            if cycles.0 >= self.cycles_until_compare() { self.pending = true; }
+            if cycles.0 >= self.cycles_until_compare() {
+                self.pending = true;
+            }
             self.count = self.count.wrapping_add(cycles.0 as u16);
         }
         Ok(())
@@ -356,7 +520,11 @@ impl Peripheral for Timer16 {
             timer_register::COUNT => Ok(self.count as u32),
             timer_register::COMPARE => Ok(self.compare as u32),
             timer_register::CONTROL => Ok(u32::from(self.enabled)),
-            timer_register::STATUS => Ok(if self.pending { timer_register::INTERRUPT_PENDING } else { 0 }),
+            timer_register::STATUS => Ok(if self.pending {
+                timer_register::INTERRUPT_PENDING
+            } else {
+                0
+            }),
             _ => Err(McuError::InvalidAddress),
         }
     }
@@ -365,13 +533,19 @@ impl Peripheral for Timer16 {
             timer_register::COUNT => self.count = value as u16,
             timer_register::COMPARE => self.compare = value as u16,
             timer_register::CONTROL => self.enabled = value & timer_register::ENABLE != 0,
-            timer_register::STATUS if value & timer_register::INTERRUPT_PENDING != 0 => self.pending = false,
-            timer_register::STATUS => {},
+            timer_register::STATUS if value & timer_register::INTERRUPT_PENDING != 0 => {
+                self.pending = false
+            }
+            timer_register::STATUS => {}
             _ => return Err(McuError::InvalidAddress),
         }
         Ok(())
     }
     fn interrupt_lines(&self) -> Vec<Interrupt> {
-        vec![Interrupt { line: self.interrupt_line, priority: self.priority, asserted: self.pending }]
+        vec![Interrupt {
+            line: self.interrupt_line,
+            priority: self.priority,
+            asserted: self.pending,
+        }]
     }
 }

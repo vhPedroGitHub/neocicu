@@ -11,13 +11,20 @@ use thiserror::Error;
 pub mod peripherals;
 
 /// Number of concrete MCU backends compiled in. The contract crate itself is not a backend.
-pub const fn backend_count() -> usize { 0 }
+pub const fn backend_count() -> usize {
+    0
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CycleCount(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CpuState { Running, Halted, Sleeping, Faulted }
+pub enum CpuState {
+    Running,
+    Halted,
+    Sleeping,
+    Faulted,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetInfo {
@@ -38,16 +45,31 @@ pub struct FirmwareImage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FirmwareFormat { RawBinary, IntelHex, Elf }
+pub enum FirmwareFormat {
+    RawBinary,
+    IntelHex,
+    Elf,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PinNumber(pub u16);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PinMode { Input, Output, Alternate, Analog, HighImpedance }
+pub enum PinMode {
+    Input,
+    Output,
+    Alternate,
+    Analog,
+    HighImpedance,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogicLevel { Low, High, Unknown, HighImpedance }
+pub enum LogicLevel {
+    Low,
+    High,
+    Unknown,
+    HighImpedance,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PinState {
@@ -84,7 +106,7 @@ pub enum McuError {
     InvalidFirmware,
     #[error("memory address range is invalid")]
     InvalidAddress,
-    #[error("pin {0} is not present on this target")]
+    #[error("pin {0:?} is not present on this target")]
     InvalidPin(PinNumber),
     #[error("requested execution budget is invalid")]
     InvalidBudget,

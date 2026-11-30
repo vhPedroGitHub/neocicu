@@ -37,14 +37,19 @@ pub mod wiring;
 use neocicu_model::Model;
 
 pub use align::{AlignEdge, DistributeAxis};
-pub use annotation::{annotate_missing, bill_of_materials, AnnotationError, BillOfMaterials, BomRow};
+pub use annotation::{
+    annotate_missing, bill_of_materials, AnnotationError, BillOfMaterials, BomRow,
+};
 pub use canvas::{Canvas, CanvasPerfCounters, Drag, SnapPreview, Tool};
-pub use erc::{ErcError, ErcIssue, ErcReport, Severity as ErcSeverity};
-pub use export::{as_model_sheet, export_spice, export_svg, SpiceBinding, SpiceExportError, SpicePrimitive, SvgExportError};
 pub use clipboard::Clipboard;
+pub use erc::{ErcError, ErcIssue, ErcReport, Severity as ErcSeverity};
+pub use export::{
+    as_model_sheet, export_spice, export_svg, SpiceBinding, SpiceExportError, SpicePrimitive,
+    SvgExportError,
+};
 pub use geom::{Point, Rect, Size};
-pub use history::{CanvasHistoryError, SchematicHistory};
 pub use hierarchy::{DocumentError, SchematicDocument};
+pub use history::{CanvasHistoryError, SchematicHistory};
 pub use hit::Hit;
 pub use marquee::MarqueeMode;
 pub use scene::{Placement, Scene};

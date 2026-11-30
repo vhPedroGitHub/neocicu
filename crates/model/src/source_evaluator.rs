@@ -3,7 +3,10 @@
 //! Time is expressed in seconds and values retain their signed volts/amperes.
 //! This prepares an ideal-source value only; it does not perform transient
 //! analysis or apply terminal polarity to a circuit.
-use crate::source::{FileSourceRef, NoiseKind, NoiseWaveform, PulseWaveform, PwlPoint, SourceQuantity, SourceSpec, Waveform};
+use crate::source::{
+    FileSourceRef, NoiseKind, NoiseWaveform, PulseWaveform, PwlPoint, SourceQuantity, SourceSpec,
+    Waveform,
+};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -192,13 +195,25 @@ pub fn evaluate(source: &SourceSpec, time_s: f64) -> Result<f64, EvaluationError
 /// fixed time grid. Uniform amplitude is the half-range; Gaussian amplitude
 /// is the standard deviation. Repeated evaluation in one time bucket returns
 /// the same sample, independent of call order.
-pub fn evaluate_sampled(source: &SourceSpec, time_s: f64, noise_sample_period_s: f64) -> Result<f64, EvaluationError> {
-    if !time_s.is_finite() || time_s < 0.0 { return Err(EvaluationError::InvalidTime); }
+pub fn evaluate_sampled(
+    source: &SourceSpec,
+    time_s: f64,
+    noise_sample_period_s: f64,
+) -> Result<f64, EvaluationError> {
+    if !time_s.is_finite() || time_s < 0.0 {
+        return Err(EvaluationError::InvalidTime);
+    }
     if let Waveform::Noise(noise) = &source.waveform {
-        if !noise_sample_period_s.is_finite() || noise_sample_period_s <= 0.0 { return Err(EvaluationError::InvalidNoisePeriod); }
-        if source.validate("source").is_err() { return Err(EvaluationError::Unsupported); }
+        if !noise_sample_period_s.is_finite() || noise_sample_period_s <= 0.0 {
+            return Err(EvaluationError::InvalidNoisePeriod);
+        }
+        if source.validate("source").is_err() {
+            return Err(EvaluationError::Unsupported);
+        }
         let index = (time_s / noise_sample_period_s).floor();
-        if !index.is_finite() || index >= u64::MAX as f64 { return Err(EvaluationError::Overflow); }
+        if !index.is_finite() || index >= u64::MAX as f64 {
+            return Err(EvaluationError::Overflow);
+        }
         sample_noise(*noise, index as u64)
     } else {
         evaluate(source, time_s)
@@ -207,15 +222,23 @@ pub fn evaluate_sampled(source: &SourceSpec, time_s: f64, noise_sample_period_s:
 
 fn sample_noise(noise: NoiseWaveform, index: u64) -> Result<f64, EvaluationError> {
     let value = match noise.distribution {
-        NoiseKind::Uniform => (2.0 * uniform01(splitmix64(noise.seed ^ index)) - 1.0) * noise.amplitude,
+        NoiseKind::Uniform => {
+            (2.0 * uniform01(splitmix64(noise.seed ^ index)) - 1.0) * noise.amplitude
+        }
         NoiseKind::Gaussian => {
             let first = uniform01(splitmix64(noise.seed ^ index.wrapping_mul(2)));
-            let second = uniform01(splitmix64(noise.seed ^ index.wrapping_mul(2).wrapping_add(1)));
+            let second = uniform01(splitmix64(
+                noise.seed ^ index.wrapping_mul(2).wrapping_add(1),
+            ));
             noise.amplitude * (-2.0 * first.ln()).sqrt() * (std::f64::consts::TAU * second).cos()
         }
         NoiseKind::Other => return Err(EvaluationError::Unsupported),
     };
-    if value.is_finite() { Ok(value) } else { Err(EvaluationError::Overflow) }
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(EvaluationError::Overflow)
+    }
 }
 
 fn splitmix64(mut value: u64) -> u64 {

@@ -307,3 +307,305 @@ impl Extracted {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: Node = Node(1);
+    const B: Node = Node(2);
+    const POINTS: [[f64; 3]; 2] = [[0.0, 0.0, 0.0], [0.03, 0.04, 0.0]];
+
+    fn trace(inductance_h_per_m: f64) -> Trace<'static> {
+        Trace {
+            terminals: [A, B],
+            centerline_m: &POINTS,
+            width_m: 1e-3,
+            thickness_m: 1e-3,
+            resistivity_ohm_m: 2e-8,
+            inductance_h_per_m,
+            initial_current_a: 0.25,
+        }
+    }
+
+    #[test]
+    fn trace_extraction_uses_path_length_section_and_oriented_inductance_state() {
+        let extracted = extract(3, 10, &[trace(4e-7)], &[], &[]).unwrap();
+        assert_eq!(extracted.node_count, 4);
+        assert_eq!(
+            extracted.elements,
+            vec![
+                Element::Resistor {
+                    id: 10,
+                    a: A,
+                    b: Node(3),
+                    ohms: 0.001,
+                },
+                Element::Inductor {
+                    id: 11,
+                    a: Node(3),
+                    b: B,
+                    henries: 2e-8,
+                },
+            ]
+        );
+        assert_eq!(extracted.initial.inductor_amps.get(&11), Some(&0.25));
+    }
+
+    #[test]
+    fn coupling_and_esr_esl_capacitor_preserve_chain_order_and_initial_states() {
+        let coupling = TraceCoupling {
+            terminals: [A, B],
+            overlap_m: 0.02,
+            capacitance_f_per_m: 3e-10,
+            initial_voltage_v: -1.5,
+        };
+        let capacitor = Capacitor {
+            terminals: [A, B],
+            capacitance_f: 4e-6,
+            esr_ohms: 0.2,
+            esl_h: 5e-9,
+            initial_voltage_v: 3.3,
+            initial_current_a: -0.1,
+        };
+        let extracted = extract(3, 20, &[], &[coupling], &[capacitor]).unwrap();
+        assert_eq!(extracted.node_count, 5);
+        assert_eq!(
+            extracted.elements,
+            vec![
+                Element::Capacitor {
+                    id: 20,
+                    a: A,
+                    b: B,
+                    farads: 6e-12
+                },
+                Element::Resistor {
+                    id: 21,
+                    a: A,
+                    b: Node(3),
+                    ohms: 0.2
+                },
+                Element::Inductor {
+                    id: 22,
+                    a: Node(3),
+                    b: Node(4),
+                    henries: 5e-9
+                },
+                Element::Capacitor {
+                    id: 23,
+                    a: Node(4),
+                    b: B,
+                    farads: 4e-6
+                },
+            ]
+        );
+        assert_eq!(extracted.initial.capacitor_volts.get(&20), Some(&-1.5));
+        assert_eq!(extracted.initial.inductor_amps.get(&22), Some(&-0.1));
+        assert_eq!(extracted.initial.capacitor_volts.get(&23), Some(&3.3));
+    }
+
+    #[test]
+    fn ideal_capacitor_omits_series_elements_and_keeps_two_terminal_nodes() {
+        let capacitor = Capacitor {
+            terminals: [A, B],
+            capacitance_f: 1e-6,
+            esr_ohms: 0.0,
+            esl_h: 0.0,
+            initial_voltage_v: 2.0,
+            initial_current_a: 0.0,
+        };
+        let extracted = extract(3, 7, &[], &[], &[capacitor]).unwrap();
+        assert_eq!(extracted.node_count, 3);
+        assert_eq!(
+            extracted.elements,
+            vec![Element::Capacitor {
+                id: 7,
+                a: A,
+                b: B,
+                farads: 1e-6
+            }]
+        );
+        assert_eq!(extracted.initial.capacitor_volts.get(&7), Some(&2.0));
+        assert!(extracted.initial.inductor_amps.is_empty());
+    }
+
+    #[test]
+    fn skin_effect_is_bounded_by_dc_at_low_frequency_and_increases_with_frequency() {
+        let trace = trace(0.0);
+        let dc = 2e-8 * 0.05 / (1e-3 * 1e-3);
+        let low = skin_effect_resistance_ohms(&trace, 1.0, 1.0).unwrap();
+        let mid = skin_effect_resistance_ohms(&trace, 1e6, 1.0).unwrap();
+        let high = skin_effect_resistance_ohms(&trace, 1e12, 1.0).unwrap();
+        assert!((low - dc).abs() < dc * 1e-12);
+        assert!(mid >= dc);
+        assert!(high > mid);
+    }
+
+    #[test]
+    fn skin_effect_rejects_nonphysical_frequency_or_permeability() {
+        let trace = trace(0.0);
+        assert_eq!(
+            skin_effect_resistance_ohms(&trace, 0.0, 1.0),
+            Err(Error::InvalidSkinEffect)
+        );
+        assert_eq!(
+            skin_effect_resistance_ohms(&trace, 1e6, f64::NAN),
+            Err(Error::InvalidSkinEffect)
+        );
+    }
+
+    #[test]
+    fn extraction_rejects_invalid_trace_geometry_and_material_values() {
+        let mut invalid = trace(0.0);
+        invalid.centerline_m = &[];
+        assert_eq!(
+            extract(3, 0, &[invalid], &[], &[]),
+            Err(Error::InvalidTrace)
+        );
+
+        let mut invalid = trace(0.0);
+        invalid.width_m = 0.0;
+        assert_eq!(
+            extract(3, 0, &[invalid], &[], &[]),
+            Err(Error::InvalidTrace)
+        );
+
+        let mut invalid = trace(0.0);
+        invalid.resistivity_ohm_m = f64::INFINITY;
+        assert_eq!(
+            extract(3, 0, &[invalid], &[], &[]),
+            Err(Error::InvalidTrace)
+        );
+
+        let invalid = trace(-1.0);
+        assert_eq!(
+            extract(3, 0, &[invalid], &[], &[]),
+            Err(Error::InvalidTrace)
+        );
+    }
+
+    #[test]
+    fn extraction_rejects_invalid_coupling_and_capacitor_parameters() {
+        let mut coupling = TraceCoupling {
+            terminals: [A, B],
+            overlap_m: 0.02,
+            capacitance_f_per_m: 3e-10,
+            initial_voltage_v: 0.0,
+        };
+        coupling.overlap_m = 0.0;
+        assert_eq!(
+            extract(3, 0, &[], &[coupling], &[]),
+            Err(Error::InvalidCoupling)
+        );
+
+        coupling.overlap_m = 0.02;
+        coupling.initial_voltage_v = f64::NAN;
+        assert_eq!(
+            extract(3, 0, &[], &[coupling], &[]),
+            Err(Error::InvalidCoupling)
+        );
+
+        let mut capacitor = Capacitor {
+            terminals: [A, B],
+            capacitance_f: 1e-6,
+            esr_ohms: 0.1,
+            esl_h: 0.0,
+            initial_voltage_v: 0.0,
+            initial_current_a: 0.0,
+        };
+        capacitor.capacitance_f = 0.0;
+        assert_eq!(
+            extract(3, 0, &[], &[], &[capacitor]),
+            Err(Error::InvalidCapacitor)
+        );
+
+        capacitor.capacitance_f = 1e-6;
+        capacitor.esr_ohms = -0.1;
+        assert_eq!(
+            extract(3, 0, &[], &[], &[capacitor]),
+            Err(Error::InvalidCapacitor)
+        );
+
+        capacitor.esr_ohms = 0.1;
+        capacitor.initial_current_a = f64::INFINITY;
+        assert_eq!(
+            extract(3, 0, &[], &[], &[capacitor]),
+            Err(Error::InvalidCapacitor)
+        );
+    }
+
+    #[test]
+    fn extraction_reports_element_id_overflow_when_series_chain_needs_another_id() {
+        let capacitor = Capacitor {
+            terminals: [A, B],
+            capacitance_f: 1e-6,
+            esr_ohms: 0.1,
+            esl_h: 1e-9,
+            initial_voltage_v: 0.0,
+            initial_current_a: 0.0,
+        };
+        assert_eq!(
+            extract(3, ElementId::MAX, &[], &[], &[capacitor]),
+            Err(Error::IdOverflow)
+        );
+    }
+
+    #[test]
+    fn separate_supply_and_return_traces_model_load_and_local_decoupling_loop() {
+        let power_points = [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]];
+        let return_points = [[0.0, 0.01, 0.0], [0.1, 0.01, 0.0]];
+        let traces = [
+            Trace {
+                terminals: [Node(1), Node(2)],
+                centerline_m: &power_points,
+                width_m: 1e-3,
+                thickness_m: 1e-3,
+                resistivity_ohm_m: 1e-8,
+                inductance_h_per_m: 0.0,
+                initial_current_a: 0.0,
+            },
+            Trace {
+                terminals: [Node(3), Node(0)],
+                centerline_m: &return_points,
+                width_m: 1e-3,
+                thickness_m: 1e-3,
+                resistivity_ohm_m: 1e-8,
+                inductance_h_per_m: 0.0,
+                initial_current_a: 0.0,
+            },
+        ];
+        let decoupling = Capacitor {
+            terminals: [Node(2), Node(3)],
+            capacitance_f: 10e-6,
+            esr_ohms: 0.0,
+            esl_h: 0.0,
+            initial_voltage_v: 5.0,
+            initial_current_a: 0.0,
+        };
+        let extracted = extract(4, 30, &traces, &[], &[decoupling]).unwrap();
+        assert_eq!(
+            extracted.elements,
+            vec![
+                Element::Resistor {
+                    id: 30,
+                    a: Node(1),
+                    b: Node(2),
+                    ohms: 0.001
+                },
+                Element::Resistor {
+                    id: 31,
+                    a: Node(3),
+                    b: Node(0),
+                    ohms: 0.001
+                },
+                Element::Capacitor {
+                    id: 32,
+                    a: Node(2),
+                    b: Node(3),
+                    farads: 10e-6,
+                },
+            ]
+        );
+        assert_eq!(extracted.initial.capacitor_volts.get(&32), Some(&5.0));
+    }
+}

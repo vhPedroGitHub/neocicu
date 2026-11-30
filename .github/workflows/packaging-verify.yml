@@ -70,6 +70,28 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm
+      # Linux-only packaging/checksum regression suites (T-801): synthetic,
+      # no-network shell tests for checksums.sh / verify-checksums.sh /
+      # assert-checksum-file-set.sh / verify-zip.sh / package-portable.sh /
+      # package-deb.sh (mock dpkg-*) / artifact-names.sh / installers.py pure
+      # checks / AppRun. Requires coreutils + tar + zip + unzip + python3.
+      # NOT run on windows-latest or macOS (shell semantics + tools differ).
+      - name: Install shell test tools (Linux)
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip unzip python3
+      - name: Packaging/checksum shell regression tests (Linux)
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        env:
+          # my tests import installers.py; don't emit scripts/packaging/__pycache__
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          bash scripts/test-checksums.sh
+          bash scripts/test-packaging.sh
       - name: Install pinned NSIS
         if: matrix.name == 'windows-x86_64'
         shell: pwsh

@@ -49,18 +49,33 @@ pub enum InstrumentError {
 
 impl Trace {
     pub fn from_report(report: &Report, node_index: usize) -> Result<Self, InstrumentError> {
-        let samples = report.samples.iter().map(|sample| {
-            sample.node_volts.get(node_index).copied().map(|value| (sample.time, value))
-                .ok_or(InstrumentError::MissingNode)
-        }).collect::<Result<Vec<_>, _>>()?;
+        let samples = report
+            .samples
+            .iter()
+            .map(|sample| {
+                sample
+                    .node_volts
+                    .get(node_index)
+                    .copied()
+                    .map(|value| (sample.time, value))
+                    .ok_or(InstrumentError::MissingNode)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Self::from_pairs(&samples)
     }
 
     pub fn from_samples(samples: &[Sample], node_index: usize) -> Result<Self, InstrumentError> {
-        let pairs = samples.iter().map(|sample| {
-            sample.node_volts.get(node_index).copied().map(|value| (sample.time, value))
-                .ok_or(InstrumentError::MissingNode)
-        }).collect::<Result<Vec<_>, _>>()?;
+        let pairs = samples
+            .iter()
+            .map(|sample| {
+                sample
+                    .node_volts
+                    .get(node_index)
+                    .copied()
+                    .map(|value| (sample.time, value))
+                    .ok_or(InstrumentError::MissingNode)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Self::from_pairs(&pairs)
     }
 
@@ -77,7 +92,11 @@ impl Trace {
             square_integral += (a * a + a * b + b * b) / 3.0 * dt;
         }
         let minimum = self.values.iter().copied().fold(f64::INFINITY, f64::min);
-        let maximum = self.values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let maximum = self
+            .values
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
         Ok(MeterReading {
             mean: integral / duration,
             rms: (square_integral / duration).sqrt(),
@@ -89,7 +108,9 @@ impl Trace {
     /// Return min/max envelope points, preserving narrow extrema in each bin.
     pub fn scope_envelope(&self, columns: usize) -> Result<Vec<ScopePoint>, InstrumentError> {
         self.validate(2)?;
-        if columns == 0 { return Err(InstrumentError::InvalidResolution); }
+        if columns == 0 {
+            return Err(InstrumentError::InvalidResolution);
+        }
         let count = self.values.len();
         let bins = columns.min(count);
         let mut result = Vec::with_capacity(bins);
@@ -111,9 +132,16 @@ impl Trace {
         self.validate(2)?;
         let n = self.values.len();
         let dt = self.times_s[1] - self.times_s[0];
-        let time_scale = self.times_s.iter().fold(0.0_f64, |scale, time| scale.max(time.abs()));
+        let time_scale = self
+            .times_s
+            .iter()
+            .fold(0.0_f64, |scale, time| scale.max(time.abs()));
         let tolerance = dt.abs() * 1e-9 + time_scale * f64::EPSILON * 8.0;
-        if self.times_s.windows(2).any(|pair| ((pair[1] - pair[0]) - dt).abs() > tolerance) {
+        if self
+            .times_s
+            .windows(2)
+            .any(|pair| ((pair[1] - pair[0]) - dt).abs() > tolerance)
+        {
             return Err(InstrumentError::NonUniformSamples);
         }
         let mut bins = Vec::with_capacity(n / 2 + 1);
@@ -125,7 +153,7 @@ impl Trace {
                 re += value * angle.cos();
                 im -= value * angle.sin();
             }
-            let is_edge = k == 0 || (n % 2 == 0 && k == n / 2);
+            let is_edge = k == 0 || (n.is_multiple_of(2) && k == n / 2);
             let magnitude_peak = (re.hypot(im) / n as f64) * if is_edge { 1.0 } else { 2.0 };
             bins.push(SpectrumBin {
                 frequency_hz: k as f64 / (n as f64 * dt),
@@ -146,9 +174,15 @@ impl Trace {
     }
 
     fn validate(&self, minimum: usize) -> Result<(), InstrumentError> {
-        if self.times_s.len() < minimum || self.times_s.len() != self.values.len()
-            || self.times_s.iter().chain(&self.values).any(|value| !value.is_finite())
-            || self.times_s.windows(2).any(|pair| pair[1] <= pair[0]) {
+        if self.times_s.len() < minimum
+            || self.times_s.len() != self.values.len()
+            || self
+                .times_s
+                .iter()
+                .chain(&self.values)
+                .any(|value| !value.is_finite())
+            || self.times_s.windows(2).any(|pair| pair[1] <= pair[0])
+        {
             return Err(InstrumentError::InvalidTrace);
         }
         Ok(())
@@ -165,8 +199,13 @@ fn estimate_frequency(times: &[f64], values: &[f64]) -> Option<f64> {
             crossings.push(times[index - 1] + fraction * (times[index] - times[index - 1]));
         }
     }
-    if crossings.len() < 2 { return None; }
-    let periods = crossings.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
+    if crossings.len() < 2 {
+        return None;
+    }
+    let periods = crossings
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .collect::<Vec<_>>();
     let average = periods.iter().sum::<f64>() / periods.len() as f64;
     (average > 0.0).then_some(1.0 / average)
 }

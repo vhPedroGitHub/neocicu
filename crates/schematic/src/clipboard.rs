@@ -63,7 +63,9 @@ impl Clipboard {
                 });
                 components.push(component.clone());
                 placements.insert(id.clone(), placement);
-                if let Some(symbol) = scene.symbol(id) { symbols.insert(id.clone(), symbol.clone()); }
+                if let Some(symbol) = scene.symbol(id) {
+                    symbols.insert(id.clone(), symbol.clone());
+                }
             }
         }
         if components.is_empty() {

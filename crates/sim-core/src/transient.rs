@@ -108,22 +108,35 @@ pub fn detect_threshold_crossing(
 pub fn rc_stability_step(elements: &[Element]) -> Option<f64> {
     let mut fastest_rate = 0.0_f64;
     for capacitor in elements {
-        let Element::Capacitor { id, a, b, farads } = *capacitor else { continue };
+        let Element::Capacitor { id, a, b, farads } = *capacitor else {
+            continue;
+        };
         if !farads.is_finite() || farads <= 0.0 {
             return None;
         }
-        let conductance: f64 = elements.iter().filter_map(|element| {
-            if let Element::Resistor { a: p, b: q, ohms, .. } = *element {
-                if !ohms.is_finite() || ohms <= 0.0 {
-                    return Some(f64::NAN);
+        let conductance: f64 = elements
+            .iter()
+            .filter_map(|element| {
+                if let Element::Resistor {
+                    a: p, b: q, ohms, ..
+                } = *element
+                {
+                    if !ohms.is_finite() || ohms <= 0.0 {
+                        return Some(f64::NAN);
+                    }
+                    let attached = (p == a && q == b)
+                        || (p == b && q == a)
+                        || ((p == a || p == b) && (q.0 == 0 || q == a || q == b))
+                        || ((q == a || q == b) && (p.0 == 0 || p == a || p == b));
+                    attached.then_some(ohms.recip())
+                } else {
+                    None
                 }
-                let attached = (p == a && q == b) || (p == b && q == a)
-                    || ((p == a || p == b) && (q.0 == 0 || q == a || q == b))
-                    || ((q == a || q == b) && (p.0 == 0 || p == a || p == b));
-                attached.then_some(ohms.recip())
-            } else { None }
-        }).sum();
-        if !conductance.is_finite() { return None; }
+            })
+            .sum();
+        if !conductance.is_finite() {
+            return None;
+        }
         if conductance > 0.0 {
             fastest_rate = fastest_rate.max(conductance / farads);
         }

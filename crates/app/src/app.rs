@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::dock::{self, Panel};
 use crate::organizer::Organizer;
 use crate::schematic_canvas::{self, ActivityLog};
-use neocicu_schematic::Canvas;
 use neocicu_d3::{OrbitCamera, RenderQuality};
+use neocicu_schematic::Canvas;
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
 
@@ -180,10 +180,13 @@ impl Shell {
                 .iter()
                 .map(|c| c.id.as_str().to_string())
                 .collect();
-            if let Some((id, _)) = &self.canvas.pending_pin {
-                if !live.contains(&id.as_str().to_string()) {
-                    self.canvas.pending_pin = None;
-                }
+            let pending_component = self
+                .canvas
+                .pending_pin
+                .as_ref()
+                .map(|(id, _)| id.as_str().to_string());
+            if pending_component.is_some_and(|id| !live.contains(&id)) {
+                self.canvas.pending_pin = None;
             }
         }
         self.canvas.drag = neocicu_schematic::Drag::None;
@@ -256,7 +259,9 @@ impl Shell {
     fn menu(&mut self, ui: &mut Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             let language = self.language;
-            ui.menu_button(language.text("File", "Archivo"), |ui| self.action_button(ui, Action::Quit, true));
+            ui.menu_button(language.text("File", "Archivo"), |ui| {
+                self.action_button(ui, Action::Quit, true)
+            });
             ui.menu_button(language.text("Edit", "Editar"), |ui| {
                 self.action_button(ui, Action::Undo, true);
                 self.action_button(ui, Action::Redo, true);
@@ -291,13 +296,19 @@ impl Shell {
                         }
                     }
                 });
-                ui.menu_button(language.text("UI Zoom", "Zoom de interfaz"), egui::gui_zoom::zoom_menu_buttons);
+                ui.menu_button(
+                    language.text("UI Zoom", "Zoom de interfaz"),
+                    egui::gui_zoom::zoom_menu_buttons,
+                );
                 ui.menu_button(language.text("Language", "Idioma"), |ui| {
                     for (label, selected) in [
                         ("English", Language::English),
                         ("Español", Language::Spanish),
                     ] {
-                        if ui.selectable_label(self.language == selected, label).clicked() {
+                        if ui
+                            .selectable_label(self.language == selected, label)
+                            .clicked()
+                        {
                             self.language = selected;
                             ui.close();
                         }
@@ -326,8 +337,11 @@ impl Shell {
             None => shortcut.clone(),
         };
         let response = if in_menu {
-            ui.add_enabled(enabled, Button::new(action.label(self.language)).shortcut_text(shortcut))
-                .on_hover_text(hover)
+            ui.add_enabled(
+                enabled,
+                Button::new(action.label(self.language)).shortcut_text(shortcut),
+            )
+            .on_hover_text(hover)
         } else {
             ui.add_enabled(enabled, Button::new(action.label(self.language)))
                 .on_hover_text(hover)
@@ -402,7 +416,9 @@ impl Shell {
                     }
                     let action = Action::Organize;
                     let shortcut = ui.ctx().format_shortcut(&action.shortcut());
-                    let response = ui.button(action.label(self.language)).on_hover_text(shortcut);
+                    let response = ui
+                        .button(action.label(self.language))
+                        .on_hover_text(shortcut);
                     if response.clicked() {
                         self.apply(ui.ctx(), action);
                     }
@@ -415,19 +431,37 @@ impl Shell {
             ui.horizontal_wrapped(|ui| {
                 match self.history.as_ref() {
                     Some(history) if !history.model().name.is_empty() => {
-                        ui.label(format!("{}: {}", self.language.text("Design", "Diseño"), history.model().name));
+                        ui.label(format!(
+                            "{}: {}",
+                            self.language.text("Design", "Diseño"),
+                            history.model().name
+                        ));
                     }
                     Some(_) => {
-                        ui.label(self.language.text("Design: (unnamed)", "Diseño: (sin nombre)"));
+                        ui.label(
+                            self.language
+                                .text("Design: (unnamed)", "Diseño: (sin nombre)"),
+                        );
                     }
                     None => {
-                        ui.label(self.language.text("No project open", "No hay proyecto abierto"));
+                        ui.label(
+                            self.language
+                                .text("No project open", "No hay proyecto abierto"),
+                        );
                     }
                 }
                 ui.separator();
-                ui.label(format!("{}: {}", self.language.text("Display units", "Unidades"), self.units.label()));
+                ui.label(format!(
+                    "{}: {}",
+                    self.language.text("Display units", "Unidades"),
+                    self.units.label()
+                ));
                 ui.separator();
-                ui.label(format!("{}: {:.0}%", self.language.text("UI zoom", "Zoom"), ui.ctx().zoom_factor() * 100.0));
+                ui.label(format!(
+                    "{}: {:.0}%",
+                    self.language.text("UI zoom", "Zoom"),
+                    ui.ctx().zoom_factor() * 100.0
+                ));
             });
         });
         egui::CentralPanel::default().show(ui, |ui| {
@@ -710,6 +744,39 @@ mod tests {
 
         assert!(restored.privacy.telemetry_consent);
         assert!(!restored.privacy.crash_report_consent);
+    }
+
+    #[test]
+    fn privacy_consents_are_independent_and_never_imply_the_other() {
+        for (telemetry, crash_reports) in [(true, false), (false, true), (true, true)] {
+            let mut shell = Shell {
+                privacy: PrivacyPreferences {
+                    telemetry_consent: telemetry,
+                    crash_report_consent: crash_reports,
+                },
+                ..Shell::default()
+            };
+            let mut storage = MemoryStorage::default();
+            shell.save(&mut storage);
+            let restored = Shell::load(Some(&storage));
+
+            assert_eq!(restored.privacy.telemetry_consent, telemetry);
+            assert_eq!(restored.privacy.crash_report_consent, crash_reports);
+        }
+    }
+
+    #[test]
+    fn interface_language_translates_shared_labels() {
+        assert_eq!(Language::English.text("Theme", "Tema"), "Theme");
+        assert_eq!(Language::Spanish.text("Theme", "Tema"), "Tema");
+        assert_eq!(
+            Panel::Activity.localized_title(Language::Spanish),
+            "Actividad"
+        );
+        assert_eq!(
+            Panel::KeyboardHelp.localized_title(Language::Spanish),
+            "Ayuda de teclado"
+        );
     }
 
     #[test]

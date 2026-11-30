@@ -5,21 +5,21 @@
 //! [`dc_analysis`]. Linear small-signal AC analysis is available via [`ac`];
 //! a bounded linear R/C/L transient slice is available via [`transient`].
 
+pub mod ac;
 pub mod dc;
 pub mod dc_analysis;
-pub mod ac;
-pub mod instruments;
-pub mod mixed_signal;
-pub mod gpu;
 #[path = "digital/lib.rs"]
 pub mod digital;
 pub mod digital_bridge;
+pub mod gpu;
+pub mod instruments;
+pub mod mixed_signal;
 pub mod nonlinear;
 pub mod parasitics;
-pub mod statistical;
 pub mod spice;
-pub mod thermal;
+pub mod statistical;
 pub mod testbench;
+pub mod thermal;
 pub mod transient;
 
 /// Entry point for running simulations.

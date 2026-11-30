@@ -46,7 +46,10 @@ fn selected_bounds(
     let mut out: Vec<(ComponentId, Rect)> = Vec::new();
     for id in ids {
         let component = model.components.iter().find(|c| &c.id == id)?;
-        out.push((id.clone(), component_bounds_with_symbol(component, scene.placement(id), scene.symbol(id))));
+        out.push((
+            id.clone(),
+            component_bounds_with_symbol(component, scene.placement(id), scene.symbol(id)),
+        ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Some(out)

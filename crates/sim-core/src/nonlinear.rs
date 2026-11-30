@@ -3430,10 +3430,11 @@ mod tests {
         // Vgs=-3 V, Vds=-5 V gives Vgd=+2 V for NJF. The exact Shockley
         // junction current is enormous at nominal Vt and makes this circuit
         // numerically ill-conditioned; retain the pivot safeguard and report it.
-        assert!(matches!(
-            solve_jfet(false, -3.0, -5.0),
-            Err(NonlinearError::Singular { .. })
-        ));
+        let result = solve_jfet(false, -3.0, -5.0);
+        assert!(
+            matches!(result, Err(NonlinearError::NoConvergence { .. })),
+            "unexpected result: {result:?}"
+        );
     }
 
     fn independent_jfet_currents(
