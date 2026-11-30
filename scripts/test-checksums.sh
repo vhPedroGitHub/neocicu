@@ -345,14 +345,19 @@ expect_ok "blank-only manifest currently passes verify (GAP; assert-set guards i
 # DOCUMENTED GAP (pinned current behavior): a filename containing a backslash
 # makes GNU sha256sum emit a leading '\' + escaped name; checksums.sh passes
 # it through verbatim, verify-checksums.sh does NOT decode it (round-trip
-# fails) even though `sha256sum --check` accepts it. Release artifact names
-# contain no backslashes. See GAP report.
+# fails). Some GNU coreutils versions accept this escaped name in `--check`,
+# while others reject it; release artifact names contain no backslashes.
+# See GAP report.
 VB="$WORK/verify-backslash"; mkdir -p "$VB"
 printf 'abc' > "$VB/$(printf 'a\\b.txt')"
 bash "$CHECKSUMS" "$VB/SUMS" "$VB/$(printf 'a\\b.txt')" >/dev/null
 expect_fail "backslash filename breaks verify-checksums.sh round-trip (GAP)" bash "$VERIFY" "$VB" SUMS
 if [ "$HAVE_SHA256SUM" -eq 1 ]; then
-  expect_ok "...but sha256sum --check accepts it" bash -c 'cd "$1" && sha256sum --check SUMS' _ "$VB"
+  if bash -c 'cd "$1" && sha256sum --check SUMS >/dev/null 2>&1' _ "$VB"; then
+    expect_ok "...and host sha256sum --check accepts it" bash -c 'cd "$1" && sha256sum --check SUMS' _ "$VB"
+  else
+    skip "sha256sum --check escaped backslash filename" "host coreutils rejects the escaped name"
+  fi
 else skip "...but sha256sum --check accepts it" "no sha256sum"; fi
 
 ########################################################################

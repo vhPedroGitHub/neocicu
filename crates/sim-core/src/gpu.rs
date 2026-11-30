@@ -226,7 +226,9 @@ fn pack_samples(samples: &[AffineSample]) -> Vec<u8> {
 /// order; trailing bytes that do not form a full record are ignored.
 fn unpack_results(packed: &[u8]) -> Vec<f32> {
     packed
-        .chunks_exact(SAMPLE_STRIDE)
+        .as_chunks::<SAMPLE_STRIDE>()
+        .0
+        .iter()
         .map(|sample| {
             f32::from_ne_bytes(
                 sample[RESULT_FIELD_OFFSET..RESULT_FIELD_OFFSET + std::mem::size_of::<f32>()]

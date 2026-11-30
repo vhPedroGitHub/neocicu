@@ -134,11 +134,11 @@ def package_macos(tag, arm_dir, intel_dir, work, output):
     resources = app / "Contents/Resources"
     resources.mkdir()
     for name in BINARIES:
-        run("lipo", "-verify_arch", "arm64", arm_dir / name)
-        run("lipo", "-verify_arch", "x86_64", intel_dir / name)
+        run("lipo", arm_dir / name, "-verify_arch", "arm64")
+        run("lipo", intel_dir / name, "-verify_arch", "x86_64")
         binary = binaries / name
         run("lipo", "-create", arm_dir / name, intel_dir / name, "-output", binary)
-        run("lipo", "-verify_arch", "arm64", "x86_64", binary)
+        run("lipo", binary, "-verify_arch", "arm64", "x86_64")
         binary.chmod(0o755)
         # Ad-hoc signatures support local execution of rebuilt ARM Mach-O files.
         run("codesign", "--force", "--sign", "-", binary)
