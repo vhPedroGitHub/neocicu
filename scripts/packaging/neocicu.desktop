@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Neocicu
+Comment=Electronics design and simulation
+Exec=neocicu
+Icon=neocicu
+Terminal=false
+Categories=Development;Electronics;

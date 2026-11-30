@@ -204,9 +204,18 @@ classes skip class-specific checks, while a known class still rejects known,
 contradictory values. This favors forward-readable catalog data over silently
 reinterpreting a future value or rejecting the entire catalog.
 
-The persistence catalog is unchanged: `Catalog::resolve_bundle` still resolves
-only symbol, footprint, 3D, SPICE and documentation references at the bundle's
-exact version. A descriptor is not an asset and adds no SPICE models. This
-layer stores no numeric ratings, datasheet curves or simulation results, and
-it does not claim that a protection device has been simulated. Simulation of
-fuse opening, breaker tripping or transient clamping is outside this task.
+Catalog descriptors supply the classification. Explicitly parameterized
+behavior is available in `neocicu_model::protection`:
+
+- `Contact` selects the open or closed conductance from the resting state and
+  the caller's actuation signal.
+- `Clamp` gives branch current and differential conductance with independent
+  forward and reverse knees for idealized TVS, MOV and ESD shunts.
+- `Overcurrent` integrates excess squared branch current with exponential
+  cooling. A tripped fuse latches open. A manual breaker can reclose after its
+  thermal load drops below the trip threshold.
+
+Parameters must come from the caller. A circuit integrator supplies the
+terminal order, commits overload state for accepted intervals, and chooses
+event step sizes. The models treat each committed interval as constant-current
+and omit contact bounce, arcing and junction capacitance.

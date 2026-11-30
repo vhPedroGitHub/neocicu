@@ -10,6 +10,7 @@ pub mod dc;
 pub mod digital;
 pub mod digital_bridge;
 pub mod nonlinear;
+pub mod parasitics;
 pub mod transient;
 
 /// Entry point for running simulations.

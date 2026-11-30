@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Neocicu" Language="1033" Version="$(var.ReleaseVersion)"
+           Manufacturer="Neocicu" UpgradeCode="F38A3568-3FD9-4998-B1F3-EF61F698664C">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Neocicu is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Neocicu">
+          <Component Id="DesktopApp" Guid="37C751A1-300C-4CD7-B88F-F267E93A6DB8" Win64="yes">
+            <File Id="NeocicuExe" Source="payload\neocicu.exe" KeyPath="yes">
+              <Shortcut Id="StartNeocicu" Directory="ProgramMenuFolder" Name="Neocicu"
+                        Advertise="yes" WorkingDirectory="INSTALLFOLDER" />
+            </File>
+          </Component>
+          <Component Id="Cli" Guid="1F72404F-F726-4792-9ADB-F72305F488D3" Win64="yes">
+            <File Source="payload\neocicu-cli.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="Mcp" Guid="09E4862C-11D5-4AB4-BAA8-D559101F7A7E" Win64="yes">
+            <File Source="payload\neocicu-mcp.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="License" Guid="2CA085F8-6776-439F-BF12-79961E951C84" Win64="yes">
+            <File Source="payload\LICENSE" KeyPath="yes" />
+          </Component>
+          <Component Id="Readme" Guid="C9375CDB-B57C-4118-999F-B435A246E581" Win64="yes">
+            <File Source="payload\README.md" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Complete" Title="Neocicu" Level="1">
+      <ComponentRef Id="DesktopApp" />
+      <ComponentRef Id="Cli" />
+      <ComponentRef Id="Mcp" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="Readme" />
+    </Feature>
+  </Product>
+</Wix>
