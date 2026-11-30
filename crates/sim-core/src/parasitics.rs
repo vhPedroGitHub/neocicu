@@ -70,6 +70,8 @@ pub enum Error {
     InvalidCoupling,
     #[error("capacitance, series impedance, or initial state is invalid")]
     InvalidCapacitor,
+    #[error("frequency or relative permeability is invalid")]
+    InvalidSkinEffect,
     #[error("internal node or element ID overflow")]
     IdOverflow,
 }
@@ -124,6 +126,51 @@ pub fn extract(
         output.add_capacitor(capacitor, first_element_id)?;
     }
     Ok(output)
+}
+
+/// Estimate the AC resistance of a rectangular trace including skin effect.
+///
+/// Uses the classical skin depth `sqrt(rho / (pi * f * mu))` and assumes
+/// current is confined to a layer of that depth along the conductor perimeter.
+/// This is a first-order, isolated-conductor approximation: it does not model
+/// proximity effect, roughness, plating, or frequency-dependent return paths.
+/// At frequencies where the skin depth exceeds both section dimensions, the
+/// result approaches the trace's DC resistance.
+pub fn skin_effect_resistance_ohms(
+    trace: &Trace<'_>,
+    frequency_hz: f64,
+    relative_permeability: f64,
+) -> Result<f64, Error> {
+    if !positive(frequency_hz) || !positive(relative_permeability) {
+        return Err(Error::InvalidSkinEffect);
+    }
+    let length = trace_length(trace.centerline_m);
+    if !positive(length)
+        || !positive(trace.width_m)
+        || !positive(trace.thickness_m)
+        || !positive(trace.resistivity_ohm_m)
+    {
+        return Err(Error::InvalidTrace);
+    }
+
+    const VACUUM_PERMEABILITY_H_PER_M: f64 = 1.256_637_062_12e-6;
+    let skin_depth = (trace.resistivity_ohm_m
+        / (std::f64::consts::PI
+            * frequency_hz
+            * VACUUM_PERMEABILITY_H_PER_M
+            * relative_permeability))
+        .sqrt();
+    let area = trace.width_m * trace.thickness_m;
+    // Perimeter-times-depth gives the conducting shell area. Cap at the full
+    // cross section so the estimate transitions to the DC value at low f.
+    let effective_area = (2.0 * skin_depth * (trace.width_m + trace.thickness_m)).min(area);
+    let dc_resistance = trace.resistivity_ohm_m * length / area;
+    let ac_resistance = dc_resistance * (area / effective_area);
+    if positive(ac_resistance) {
+        Ok(ac_resistance)
+    } else {
+        Err(Error::InvalidSkinEffect)
+    }
 }
 
 fn validate_terminals([a, b]: [Node; 2], existing_node_count: usize) -> Result<(), Error> {

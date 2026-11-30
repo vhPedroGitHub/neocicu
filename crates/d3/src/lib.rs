@@ -1,4 +1,67 @@
 //! 3D geometry, perspective projection, and mesh preparation for the viewer.
+//! 3D modeling, viewport camera, and lightweight mesh projection utilities.
+
+/// Viewport orbit camera. Angles are radians and distance is in scene units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitCamera {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+}
+
+impl Default for OrbitCamera {
+    fn default() -> Self {
+        Self {
+            yaw: 0.65,
+            pitch: 0.35,
+            distance: 6.0,
+        }
+    }
+}
+
+impl OrbitCamera {
+    /// Apply pointer deltas and clamp pitch to avoid a singular pole view.
+    pub fn orbit(&mut self, delta: [f32; 2]) {
+        self.yaw += delta[0] * 0.01;
+        self.pitch = (self.pitch + delta[1] * 0.01).clamp(-1.45, 1.45);
+    }
+
+    /// Exponential zoom gives similar control at near and far distances.
+    pub fn zoom(&mut self, scroll: f32) {
+        self.distance = (self.distance * (-scroll * 0.001).exp()).clamp(1.0, 30.0);
+    }
+
+    /// Project a world point into viewport-local coordinates with perspective.
+    pub fn project(&self, point: [f32; 3], size: [f32; 2]) -> [f32; 2] {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        let x = cy * point[0] - sy * point[2];
+        let z = sy * point[0] + cy * point[2];
+        let y = cp * point[1] - sp * z;
+        let depth = (self.distance + sp * point[1] + cp * z).max(0.1);
+        let scale = size[1].min(size[0]) * 0.9 / depth;
+        [size[0] * 0.5 + x * scale, size[1] * 0.5 - y * scale]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderQuality {
+    Draft,
+    #[default]
+    Balanced,
+    High,
+}
+
+impl RenderQuality {
+    /// Edge tessellation budget for interactive viewport details.
+    pub const fn segments(self) -> usize {
+        match self {
+            Self::Draft => 6,
+            Self::Balanced => 12,
+            Self::High => 24,
+        }
+    }
+}
 
 pub mod pcb;
 
@@ -239,6 +302,21 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn camera_controls_are_bounded_and_projection_is_centered() {
+        let mut camera = OrbitCamera::default();
+        camera.orbit([0.0, 10_000.0]);
+        camera.zoom(-100_000.0);
+        assert!(camera.pitch <= 1.45);
+        assert_eq!(camera.distance, 30.0);
+        assert_eq!(camera.project([0.0; 3], [400.0, 300.0]), [200.0, 150.0]);
+    }
+
+    #[test]
+    fn quality_changes_detail_budget() {
+        assert!(RenderQuality::Draft.segments() < RenderQuality::High.segments());
+    }
+
     #[test]
     fn units() { assert!(units_label().contains("mm")); }
 }

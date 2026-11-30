@@ -1,4 +1,6 @@
-use neocicu_sim_core::parasitics::{extract, Capacitor, Error, Trace, TraceCoupling};
+use neocicu_sim_core::parasitics::{
+    extract, skin_effect_resistance_ohms, Capacitor, Error, Trace, TraceCoupling,
+};
 use neocicu_sim_core::transient::{solve, Element, Node, Options};
 
 fn options() -> Options {
@@ -188,4 +190,27 @@ fn split_supply_and_return_paths_model_droop_and_ground_bounce() {
     assert!((last.inductor_amps[&4] - expected_current).abs() < 1.0e-4);
     assert!((last.node_volts[2] - expected_local_rail).abs() < 5.0e-4);
     assert!((last.node_volts[3] - expected_local_ground).abs() < 5.0e-4);
+}
+
+#[test]
+fn skin_effect_increases_trace_resistance_with_frequency() {
+    let trace = Trace {
+        terminals: [Node(1), Node(2)],
+        centerline_m: &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        width_m: 1.0e-3,
+        thickness_m: 1.0e-3,
+        resistivity_ohm_m: 1.0e-8,
+        inductance_h_per_m: 0.0,
+        initial_current_a: 0.0,
+    };
+
+    let low_frequency = skin_effect_resistance_ohms(&trace, 1.0, 1.0).unwrap();
+    let high_frequency = skin_effect_resistance_ohms(&trace, 1.0e9, 1.0).unwrap();
+    let dc_resistance = trace.resistivity_ohm_m / (trace.width_m * trace.thickness_m);
+    assert!((low_frequency - dc_resistance).abs() < 1.0e-12);
+    assert!(high_frequency > low_frequency);
+    assert_eq!(
+        skin_effect_resistance_ohms(&trace, 0.0, 1.0),
+        Err(Error::InvalidSkinEffect)
+    );
 }

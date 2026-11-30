@@ -7,6 +7,7 @@ use crate::dock::{self, Panel};
 use crate::organizer::Organizer;
 use crate::schematic_canvas::{self, ActivityLog};
 use neocicu_schematic::Canvas;
+use neocicu_d3::{OrbitCamera, RenderQuality};
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
 
@@ -45,11 +46,31 @@ impl Units {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) enum Language {
+    #[default]
+    English,
+    Spanish,
+}
+
+impl Language {
+    pub(crate) fn text(self, english: &'static str, spanish: &'static str) -> &'static str {
+        match self {
+            Self::English => english,
+            Self::Spanish => spanish,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Shell {
     dock: DockState<Panel>,
     theme: ThemePreference,
+    #[serde(default)]
+    language: Language,
     units: Units,
+    #[serde(default)]
+    privacy: PrivacyPreferences,
     /// Combined model+scene history owned by the open design. Absent when no
     /// sheet is loaded (empty state); injected by headless tests.
     #[serde(skip)]
@@ -57,6 +78,10 @@ pub struct Shell {
     /// Schematic canvas state (camera/grid/snap/selection persisted).
     #[serde(default)]
     canvas: Canvas,
+    #[serde(skip, default)]
+    camera_3d: OrbitCamera,
+    #[serde(skip, default)]
+    quality_3d: RenderQuality,
     /// Non-blocking transient feedback + diagnostics for the Activity panel.
     #[serde(skip)]
     activity: ActivityLog,
@@ -64,6 +89,16 @@ pub struct Shell {
     organizer: Option<Organizer>,
     #[serde(skip)]
     restore_organizer_focus: bool,
+    #[serde(skip)]
+    show_privacy: bool,
+}
+
+/// Explicit, local consent preferences. No collection or network transport is
+/// implemented in this build; these remain opt-in declarations only.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+struct PrivacyPreferences {
+    telemetry_consent: bool,
+    crash_report_consent: bool,
 }
 
 impl Default for Shell {
@@ -71,12 +106,17 @@ impl Default for Shell {
         Self {
             dock: dock::default_layout(),
             theme: ThemePreference::System,
+            language: Language::English,
             units: Units::default(),
+            privacy: PrivacyPreferences::default(),
             history: None,
             canvas: Canvas::new(),
+            camera_3d: OrbitCamera::default(),
+            quality_3d: RenderQuality::default(),
             activity: ActivityLog::new(),
             organizer: None,
             restore_organizer_focus: false,
+            show_privacy: false,
         }
     }
 }
@@ -215,17 +255,18 @@ impl Shell {
 
     fn menu(&mut self, ui: &mut Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| self.action_button(ui, Action::Quit, true));
-            ui.menu_button("Edit", |ui| {
+            let language = self.language;
+            ui.menu_button(language.text("File", "Archivo"), |ui| self.action_button(ui, Action::Quit, true));
+            ui.menu_button(language.text("Edit", "Editar"), |ui| {
                 self.action_button(ui, Action::Undo, true);
                 self.action_button(ui, Action::Redo, true);
             });
-            ui.menu_button("View", |ui| {
+            ui.menu_button(language.text("View", "Ver"), |ui| {
                 for action in PANEL_ACTIONS {
                     self.action_button(ui, action, true);
                 }
                 ui.separator();
-                ui.menu_button("Theme", |ui| {
+                ui.menu_button(language.text("Theme", "Tema"), |ui| {
                     for (label, theme) in [
                         ("System", ThemePreference::System),
                         ("Light", ThemePreference::Light),
@@ -239,7 +280,7 @@ impl Shell {
                         }
                     }
                 });
-                ui.menu_button("Display Units", |ui| {
+                ui.menu_button(language.text("Display Units", "Unidades"), |ui| {
                     for (label, units) in [
                         ("Millimeters (mm)", Units::Millimeters),
                         ("Inches (in)", Units::Inches),
@@ -250,12 +291,27 @@ impl Shell {
                         }
                     }
                 });
-                ui.menu_button("UI Zoom", egui::gui_zoom::zoom_menu_buttons);
+                ui.menu_button(language.text("UI Zoom", "Zoom de interfaz"), egui::gui_zoom::zoom_menu_buttons);
+                ui.menu_button(language.text("Language", "Idioma"), |ui| {
+                    for (label, selected) in [
+                        ("English", Language::English),
+                        ("Español", Language::Spanish),
+                    ] {
+                        if ui.selectable_label(self.language == selected, label).clicked() {
+                            self.language = selected;
+                            ui.close();
+                        }
+                    }
+                });
                 self.action_button(ui, Action::ResetLayout, true);
             });
-            ui.menu_button("Help", |ui| {
+            ui.menu_button(language.text("Help", "Ayuda"), |ui| {
                 self.action_button(ui, Action::Show(Panel::KeyboardHelp), true);
                 ui.separator();
+                if ui.button("Privacy & Diagnostics").clicked() {
+                    self.show_privacy = true;
+                    ui.close();
+                }
                 ui.label(format!("Neocicu {}", env!("CARGO_PKG_VERSION")));
             });
         });
@@ -270,10 +326,10 @@ impl Shell {
             None => shortcut.clone(),
         };
         let response = if in_menu {
-            ui.add_enabled(enabled, Button::new(action.label()).shortcut_text(shortcut))
+            ui.add_enabled(enabled, Button::new(action.label(self.language)).shortcut_text(shortcut))
                 .on_hover_text(hover)
         } else {
-            ui.add_enabled(enabled, Button::new(action.label()))
+            ui.add_enabled(enabled, Button::new(action.label(self.language)))
                 .on_hover_text(hover)
         };
         if response.clicked() {
@@ -346,7 +402,7 @@ impl Shell {
                     }
                     let action = Action::Organize;
                     let shortcut = ui.ctx().format_shortcut(&action.shortcut());
-                    let response = ui.button(action.label()).on_hover_text(shortcut);
+                    let response = ui.button(action.label(self.language)).on_hover_text(shortcut);
                     if response.clicked() {
                         self.apply(ui.ctx(), action);
                     }
@@ -359,19 +415,19 @@ impl Shell {
             ui.horizontal_wrapped(|ui| {
                 match self.history.as_ref() {
                     Some(history) if !history.model().name.is_empty() => {
-                        ui.label(format!("Design: {}", history.model().name));
+                        ui.label(format!("{}: {}", self.language.text("Design", "Diseño"), history.model().name));
                     }
                     Some(_) => {
-                        ui.label("Design: (unnamed)");
+                        ui.label(self.language.text("Design: (unnamed)", "Diseño: (sin nombre)"));
                     }
                     None => {
-                        ui.label("No project open");
+                        ui.label(self.language.text("No project open", "No hay proyecto abierto"));
                     }
                 }
                 ui.separator();
-                ui.label(format!("Display units: {}", self.units.label()));
+                ui.label(format!("{}: {}", self.language.text("Display units", "Unidades"), self.units.label()));
                 ui.separator();
-                ui.label(format!("UI zoom: {:.0}%", ui.ctx().zoom_factor() * 100.0));
+                ui.label(format!("{}: {:.0}%", self.language.text("UI zoom", "Zoom"), ui.ctx().zoom_factor() * 100.0));
             });
         });
         egui::CentralPanel::default().show(ui, |ui| {
@@ -385,6 +441,9 @@ impl Shell {
                     history: &mut self.history,
                     canvas: &mut self.canvas,
                     activity: &mut self.activity,
+                    camera_3d: &mut self.camera_3d,
+                    quality_3d: &mut self.quality_3d,
+                    language: self.language,
                 },
             );
         });
@@ -403,6 +462,31 @@ impl Shell {
                 self.restore_organizer_focus = false;
             }
             ui.ctx().request_repaint();
+        }
+        if self.show_privacy {
+            egui::Window::new("Privacy & Diagnostics")
+                .open(&mut self.show_privacy)
+                .collapsible(false)
+                .resizable(false)
+                .show(ui.ctx(), |ui| {
+                    ui.label(
+                        "Neocicu does not collect or transmit telemetry or crash reports in this build.",
+                    );
+                    ui.label(
+                        "These optional consent preferences are saved only in this app's local settings. \
+                         Enabling them does not send data. Design files, component values, file paths, \
+                         and crash details are never collected.",
+                    );
+                    ui.separator();
+                    ui.checkbox(
+                        &mut self.privacy.telemetry_consent,
+                        "Consent to anonymous usage telemetry if it becomes available",
+                    );
+                    ui.checkbox(
+                        &mut self.privacy.crash_report_consent,
+                        "Consent to sharing crash reports if it becomes available",
+                    );
+                });
         }
     }
 }
@@ -427,23 +511,25 @@ enum Action {
     Quit,
 }
 
-const PANEL_ACTIONS: [Action; 4] = [
+const PANEL_ACTIONS: [Action; 5] = [
     Action::Show(Panel::Project),
     Action::Show(Panel::Workspace),
     Action::Show(Panel::Inspector),
     Action::Show(Panel::Activity),
+    Action::Show(Panel::View3d),
 ];
-const SHORTCUT_ACTIONS: [Action; 8] = [
+const SHORTCUT_ACTIONS: [Action; 9] = [
     PANEL_ACTIONS[0],
     PANEL_ACTIONS[1],
     PANEL_ACTIONS[2],
     PANEL_ACTIONS[3],
+    PANEL_ACTIONS[4],
     Action::Organize,
     Action::Show(Panel::KeyboardHelp),
     Action::ResetLayout,
     Action::Quit,
 ];
-const ACTIONS: [Action; 10] = [
+const ACTIONS: [Action; 11] = [
     Action::Undo,
     Action::Redo,
     SHORTCUT_ACTIONS[0],
@@ -454,17 +540,18 @@ const ACTIONS: [Action; 10] = [
     SHORTCUT_ACTIONS[5],
     SHORTCUT_ACTIONS[6],
     SHORTCUT_ACTIONS[7],
+    SHORTCUT_ACTIONS[8],
 ];
 
 impl Action {
-    fn label(self) -> &'static str {
+    fn label(self, language: Language) -> &'static str {
         match self {
-            Self::Undo => "Undo",
-            Self::Redo => "Redo",
-            Self::Show(panel) => panel.title(),
-            Self::Organize => "Organize Panels",
-            Self::ResetLayout => "Reset Layout",
-            Self::Quit => "Quit",
+            Self::Undo => language.text("Undo", "Deshacer"),
+            Self::Redo => language.text("Redo", "Rehacer"),
+            Self::Show(panel) => panel.localized_title(language),
+            Self::Organize => language.text("Organize Panels", "Organizar paneles"),
+            Self::ResetLayout => language.text("Reset Layout", "Restablecer diseño"),
+            Self::Quit => language.text("Quit", "Salir"),
         }
     }
 
@@ -476,6 +563,7 @@ impl Action {
             Self::Show(Panel::Workspace) => (Modifiers::COMMAND, Key::Num2),
             Self::Show(Panel::Inspector) => (Modifiers::COMMAND, Key::Num3),
             Self::Show(Panel::Activity) => (Modifiers::COMMAND, Key::Num4),
+            Self::Show(Panel::View3d) => (Modifiers::COMMAND, Key::Num6),
             Self::Organize => (Modifiers::COMMAND, Key::Num5),
             Self::Show(Panel::KeyboardHelp) => (Modifiers::NONE, Key::F1),
             Self::ResetLayout => (Modifiers::COMMAND, Key::Num9),
@@ -485,9 +573,12 @@ impl Action {
     }
 }
 
-pub(crate) fn keyboard_help(ui: &mut Ui) {
-    ui.heading("Keyboard Help");
-    ui.label("Tab or Shift+Tab moves focus. Enter or Space activates the focused control.");
+pub(crate) fn keyboard_help(ui: &mut Ui, language: Language) {
+    ui.heading(language.text("Keyboard Help", "Ayuda de teclado"));
+    ui.label(language.text(
+        "Tab or Shift+Tab moves focus. Enter or Space activates the focused control.",
+        "Tab o Shift+Tab cambia el foco. Enter o Espacio activa el control enfocado.",
+    ));
     ui.label("Use the arrow keys on a focused divider to resize the adjoining panels.");
     ui.label(
         "Open Organize Panels to activate or close a panel, group tabs, or move a panel. \
@@ -501,7 +592,7 @@ pub(crate) fn keyboard_help(ui: &mut Ui) {
     for action in ACTIONS {
         ui.label(format!(
             "{}: {}",
-            action.label(),
+            action.label(language),
             ui.ctx().format_shortcut(&action.shortcut())
         ));
     }
@@ -580,6 +671,7 @@ mod tests {
     fn persistence_restores_modified_layout_and_preferences() {
         let mut shell = Shell {
             theme: ThemePreference::Light,
+            language: Language::Spanish,
             units: Units::Inches,
             ..Shell::default()
         };
@@ -596,12 +688,28 @@ mod tests {
         let restored = Shell::load(Some(&storage));
 
         assert_eq!(restored.theme, ThemePreference::Light);
+        assert_eq!(restored.language, Language::Spanish);
         assert_eq!(restored.units.label(), "in");
         assert!(restored.dock.find_tab(&Panel::Activity).is_none());
         let Node::Horizontal(split) = &restored.dock.main_surface()[root] else {
             panic!("expected a restored left/right split");
         };
         assert_eq!(split.fraction, 0.35);
+    }
+
+    #[test]
+    fn privacy_consents_are_off_by_default_and_persist_locally() {
+        let mut shell = Shell::default();
+        assert!(!shell.privacy.telemetry_consent);
+        assert!(!shell.privacy.crash_report_consent);
+
+        shell.privacy.telemetry_consent = true;
+        let mut storage = MemoryStorage::default();
+        shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+
+        assert!(restored.privacy.telemetry_consent);
+        assert!(!restored.privacy.crash_report_consent);
     }
 
     #[test]

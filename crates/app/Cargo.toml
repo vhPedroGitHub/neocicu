@@ -11,6 +11,7 @@ rust-version.workspace = true
 neocicu-model = { path = "../model" }
 neocicu-schematic = { path = "../schematic" }
 neocicu-observability = { path = "../observability" }
+neocicu-d3 = { path = "../d3" }
 tracing = "=0.1.41"
 
 # Native wgpu backends, system DPI, and AccessKit via eframe.

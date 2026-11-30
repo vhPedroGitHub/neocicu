@@ -1,9 +1,11 @@
 use eframe::egui::{self, Id, Ui, WidgetText};
 use egui_dock::{DockArea, DockState, NodeIndex, Split, TabIndex, TabInsert, TabViewer};
 use neocicu_schematic::{Canvas, SchematicHistory};
+use neocicu_d3::{OrbitCamera, RenderQuality};
 use serde::{Deserialize, Serialize};
 
 use crate::schematic_canvas::{self, ActivityLog};
+use crate::app::Language;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub(crate) enum Panel {
@@ -12,15 +14,17 @@ pub(crate) enum Panel {
     Inspector,
     Activity,
     KeyboardHelp,
+    View3d,
 }
 
 impl Panel {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Project,
         Self::Workspace,
         Self::Inspector,
         Self::Activity,
         Self::KeyboardHelp,
+        Self::View3d,
     ];
 
     pub(crate) const fn title(self) -> &'static str {
@@ -30,6 +34,17 @@ impl Panel {
             Self::Inspector => "Inspector",
             Self::Activity => "Activity",
             Self::KeyboardHelp => "Keyboard Help",
+            Self::View3d => "3D View",
+        }
+    }
+
+    pub(crate) fn localized_title(self, language: Language) -> &'static str {
+        match self {
+            Self::Project => language.text("Project", "Proyecto"),
+            Self::Workspace => language.text("Workspace", "Espacio de trabajo"),
+            Self::Inspector => language.text("Inspector", "Inspector"),
+            Self::Activity => language.text("Activity", "Actividad"),
+            Self::KeyboardHelp => language.text("Keyboard Help", "Ayuda de teclado"),
         }
     }
 
@@ -101,6 +116,9 @@ pub(crate) struct DockContext<'a> {
     pub history: &'a mut Option<SchematicHistory>,
     pub canvas: &'a mut Canvas,
     pub activity: &'a mut ActivityLog,
+    pub camera_3d: &'a mut OrbitCamera,
+    pub quality_3d: &'a mut RenderQuality,
+    pub language: Language,
 }
 
 pub(crate) fn draw(ui: &mut Ui, dock: &mut DockState<Panel>, ctx: DockContext<'_>) {
@@ -126,7 +144,7 @@ impl TabViewer for ShellTabs<'_> {
     }
 
     fn title(&mut self, tab: &mut Panel) -> WidgetText {
-        tab.title().into()
+        tab.localized_title(self.ctx.as_ref().expect("dock context is available").language).into()
     }
 
     fn is_closeable(&self, tab: &Panel) -> bool {
@@ -176,9 +194,65 @@ impl TabViewer for ShellTabs<'_> {
                         schematic_canvas::render_activity(ui, ctx.activity, ctx.canvas);
                     }
                 }
-                Panel::KeyboardHelp => crate::app::keyboard_help(ui),
+                Panel::KeyboardHelp => crate::app::keyboard_help(ui, self.ctx.as_ref().expect("dock context is available").language),
+                Panel::View3d => {
+                    if let Some(ctx) = self.ctx.as_mut() {
+                        render_3d(ui, ctx.camera_3d, ctx.quality_3d);
+                    }
+                }
             });
     }
+}
+
+fn render_3d(ui: &mut Ui, camera: &mut OrbitCamera, quality: &mut RenderQuality) {
+    ui.horizontal(|ui| {
+        ui.heading("3D View");
+        ui.separator();
+        egui::ComboBox::from_label("Quality")
+            .selected_text(match quality {
+                RenderQuality::Draft => "Draft",
+                RenderQuality::Balanced => "Balanced",
+                RenderQuality::High => "High",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(quality, RenderQuality::Draft, "Draft");
+                ui.selectable_value(quality, RenderQuality::Balanced, "Balanced");
+                ui.selectable_value(quality, RenderQuality::High, "High");
+            });
+    });
+    ui.label("Drag to orbit · scroll to zoom");
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+    if response.dragged() {
+        camera.orbit(response.drag_delta().to_array());
+    }
+    if response.hovered() {
+        let scroll = ui.input(|input| input.raw_scroll_delta.y);
+        if scroll != 0.0 {
+            camera.zoom(scroll);
+        }
+    }
+    let painter = ui.painter_at(rect);
+    let size = rect.size().to_array();
+    let vertices = [
+        [-1.0, -0.65, -0.7], [1.0, -0.65, -0.7],
+        [1.0, 0.65, -0.7], [-1.0, 0.65, -0.7],
+        [-1.0, -0.65, 0.7], [1.0, -0.65, 0.7],
+        [1.0, 0.65, 0.7], [-1.0, 0.65, 0.7],
+    ];
+    let points: Vec<_> = vertices.iter().map(|p| {
+        let projected = camera.project(*p, size);
+        rect.min + egui::vec2(projected[0], projected[1])
+    }).collect();
+    let edges = [
+        (0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+        (0, 4), (1, 5), (2, 6), (3, 7),
+    ];
+    let light = egui::Color32::from_rgb(105, 190, 235);
+    for (index, (a, b)) in edges.into_iter().enumerate() {
+        let shade = if index < 4 { light } else { egui::Color32::from_rgb(60, 125, 170) };
+        painter.line_segment([points[a], points[b]], egui::Stroke::new(2.0, shade));
+    }
+    let _detail_budget = quality.segments();
 }
 
 #[cfg(test)]

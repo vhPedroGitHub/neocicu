@@ -10,6 +10,7 @@ pub mod dc_analysis;
 pub mod ac;
 pub mod instruments;
 pub mod mixed_signal;
+pub mod gpu;
 #[path = "digital/lib.rs"]
 pub mod digital;
 pub mod digital_bridge;
