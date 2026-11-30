@@ -9,6 +9,7 @@ use neocicu_model::{Component, ComponentKind, Pin, PinId, PinKind};
 
 use crate::geom::{Point, Rect, Size};
 use crate::scene::Placement;
+use crate::symbol::SymbolDefinition;
 
 /// Default placeholder symbol box size in world mm.
 pub const DEFAULT_SYMBOL_SIZE: Size = Size::new(10.0, 6.0);
@@ -69,10 +70,29 @@ pub fn body_rect(component: &Component, placement: Placement) -> Rect {
     Rect::from_center_size(placement.position, symbol_size(component.kind))
 }
 
+#[must_use]
+pub fn body_rect_with_symbol(component: &Component, placement: Placement, symbol: Option<&SymbolDefinition>) -> Rect {
+    match symbol {
+        Some(symbol) => Rect::from_center_size(placement.position, symbol.body),
+        None => body_rect(component, placement),
+    }
+}
+
 /// Full component bounds including pin leads (world).
 #[must_use]
 pub fn component_bounds(component: &Component, placement: Placement) -> Rect {
     body_rect(component, placement).expand(PIN_LEAD_MM)
+}
+
+#[must_use]
+pub fn component_bounds_with_symbol(component: &Component, placement: Placement, symbol: Option<&SymbolDefinition>) -> Rect {
+    let Some(symbol) = symbol else { return component_bounds(component, placement); };
+    let mut bounds = body_rect_with_symbol(component, placement, Some(symbol));
+    for pin in &symbol.pins {
+        let point = placement.position.add(pin.position);
+        bounds = bounds.union(Rect::from_center_size(point, Size::new(PIN_LEAD_MM * 2.0, PIN_LEAD_MM * 2.0)));
+    }
+    bounds
 }
 
 /// Local pin position (component-relative, world mm) for pin index `i` of
@@ -119,6 +139,18 @@ pub fn pin_positions(component: &Component, placement: Placement) -> Vec<(PinId,
             )
         })
         .collect()
+}
+
+#[must_use]
+pub fn pin_positions_with_symbol(component: &Component, placement: Placement, symbol: Option<&SymbolDefinition>) -> Vec<(PinId, Point)> {
+    let Some(symbol) = symbol else { return pin_positions(component, placement); };
+    component.pins.iter().enumerate().map(|(index, pin)| {
+        let local = symbol.pins.iter().find(|symbol_pin| symbol_pin.pin.id == pin.id)
+            .map(|symbol_pin| symbol_pin.position)
+            .or_else(|| symbol.pins.get(index).map(|symbol_pin| symbol_pin.position))
+            .unwrap_or(Point::ZERO);
+        (pin.id.clone(), placement.position.add(local))
+    }).collect()
 }
 
 #[cfg(test)]

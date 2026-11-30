@@ -4,7 +4,7 @@
 use neocicu_model::{ComponentId, Model};
 
 use crate::geom::{Point, Rect};
-use crate::layout::component_bounds;
+use crate::layout::component_bounds_with_symbol;
 use crate::scene::Scene;
 
 /// Alignment edge.
@@ -46,7 +46,7 @@ fn selected_bounds(
     let mut out: Vec<(ComponentId, Rect)> = Vec::new();
     for id in ids {
         let component = model.components.iter().find(|c| &c.id == id)?;
-        out.push((id.clone(), component_bounds(component, scene.placement(id))));
+        out.push((id.clone(), component_bounds_with_symbol(component, scene.placement(id), scene.symbol(id))));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Some(out)

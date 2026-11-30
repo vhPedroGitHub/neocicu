@@ -5,7 +5,7 @@
 use neocicu_model::{ComponentId, Model};
 
 use crate::geom::{Point, Rect};
-use crate::layout::component_bounds;
+use crate::layout::component_bounds_with_symbol;
 use crate::scene::Scene;
 
 /// Marquee selection rule.
@@ -34,7 +34,7 @@ pub fn marquee_select(
 ) -> Vec<ComponentId> {
     let mut out = Vec::new();
     for component in &model.components {
-        let bounds = component_bounds(component, scene.placement(&component.id));
+        let bounds = component_bounds_with_symbol(component, scene.placement(&component.id), scene.symbol(&component.id));
         let hit = match mode {
             MarqueeMode::Enclosed => rect.encloses(bounds),
             MarqueeMode::Touching => rect.intersects(bounds),

@@ -472,7 +472,7 @@
       "track": "schematic",
       "agent": "schematic",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-201",
         "T-112"
@@ -728,7 +728,7 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P1",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-301",
         "T-112"
@@ -906,7 +906,7 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P2",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-301",
         "T-101"
@@ -1092,7 +1092,7 @@
       "track": "3d",
       "agent": "d3",
       "priority": "P1",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-101",
         "T-450"
@@ -1519,7 +1519,7 @@
       "track": "release",
       "agent": "release",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-004",
         "T-101"
@@ -1600,7 +1600,7 @@
       "track": "gui",
       "agent": "gui",
       "priority": "P2",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-101"
       ],
@@ -1663,7 +1663,7 @@
       "track": "release",
       "agent": "gui",
       "priority": "P2",
-      "status": "todo",
+      "status": "in_review",
       "deps": [
         "T-811"
       ],

@@ -74,12 +74,14 @@ mod extract;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{Component, ComponentId, Model, PinId};
 
 /// A reusable sheet definition. Keys in each collection are local IDs.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Sheet {
     pub model: Model,
     pub junctions: BTreeSet<String>,
@@ -91,7 +93,8 @@ pub struct Sheet {
 }
 
 /// Source hierarchy with sheets keyed by definition ID.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Design {
     pub sheets: BTreeMap<String, Sheet>,
     /// IDs permitted in [`NetClass::Custom`]. Rules for custom classes
@@ -111,7 +114,7 @@ impl Design {
 }
 
 /// An endpoint inside its definition. Pin references use the T-110 IDs.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Terminal {
     Pin { component: ComponentId, pin: PinId },
     Junction(String),
@@ -119,7 +122,7 @@ pub enum Terminal {
 }
 
 /// An electrical endpoint as seen by a sheet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Endpoint {
     Local(Terminal),
     ChildPort { instance: String, port: String },
@@ -141,11 +144,12 @@ impl From<Terminal> for Endpoint {
 }
 
 /// Undirected connection. Repeated or reversed wires are harmless.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wire(pub Endpoint, pub Endpoint);
 
 /// Explicit connection and metadata. At least one endpoint is required.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetDeclaration {
     pub endpoints: Vec<Endpoint>,
     pub name: Option<String>,
@@ -153,7 +157,7 @@ pub struct NetDeclaration {
     pub ground: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NetClass {
     Signal,
     Power,

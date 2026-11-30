@@ -10,6 +10,8 @@ use neocicu_model::{ComponentId, Model};
 use serde::{Deserialize, Serialize};
 
 use crate::geom::Point;
+use crate::symbol::SymbolDefinition;
+use crate::wiring::WiringGraph;
 
 /// Where a component sits on the sheet. Origin = placement position; the
 /// symbol bounding box is derived in [`crate::layout`]. No resize in T-201.
@@ -31,6 +33,12 @@ impl Placement {
 pub struct Scene {
     /// Placement per component id. Ids not present are treated as origin.
     pub placements: BTreeMap<ComponentId, Placement>,
+    /// Symbol geometry snapshots bound to component identities.
+    #[serde(default)]
+    pub symbols: BTreeMap<ComponentId, SymbolDefinition>,
+    /// Electrical routes and declarations for this sheet.
+    #[serde(default)]
+    pub wiring: WiringGraph,
 }
 
 impl Scene {
@@ -59,7 +67,16 @@ impl Scene {
         self.placements.insert(id, placement);
     }
 
+    pub fn set_symbol(&mut self, id: ComponentId, symbol: SymbolDefinition) {
+        self.symbols.insert(id, symbol);
+    }
+
+    pub fn symbol(&self, id: &ComponentId) -> Option<&SymbolDefinition> {
+        self.symbols.get(id)
+    }
+
     pub fn remove(&mut self, id: &ComponentId) -> Option<Placement> {
+        self.symbols.remove(id);
         self.placements.remove(id)
     }
 
@@ -69,6 +86,8 @@ impl Scene {
         let live: std::collections::BTreeSet<&ComponentId> =
             model.components.iter().map(|c| &c.id).collect();
         self.placements.retain(|id, _| live.contains(id));
+        self.symbols.retain(|id, _| live.contains(id));
+        self.wiring.sync_with_model(model);
         for component in &model.components {
             self.placements.entry(component.id.clone()).or_default();
         }

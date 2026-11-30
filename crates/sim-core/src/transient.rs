@@ -16,6 +16,121 @@ pub mod sources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Node(pub usize);
 pub type ElementId = usize;
+
+/// Integration formulas available to companion-model clients. The built-in
+/// [`solve`] routine currently uses backward Euler; this enum lets device and
+/// nonlinear backends share validated coefficients without silently changing
+/// that solver's numerical behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegrationMethod {
+    BackwardEuler,
+    Trapezoidal,
+    Gear2,
+}
+
+/// Coefficients for `dx/dt = a0*x[n] + history` at the new sample.
+/// Gear2 uses the constant-step BDF2 formula and requires two previous states.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IntegrationCoefficients {
+    pub current: f64,
+    pub previous: f64,
+    pub previous2: f64,
+}
+
+/// Return differentiation coefficients for a positive finite time step.
+pub fn integration_coefficients(
+    method: IntegrationMethod,
+    step_seconds: f64,
+) -> Option<IntegrationCoefficients> {
+    if !step_seconds.is_finite() || step_seconds <= 0.0 {
+        return None;
+    }
+    let inv = step_seconds.recip();
+    Some(match method {
+        IntegrationMethod::BackwardEuler => IntegrationCoefficients {
+            current: inv,
+            previous: -inv,
+            previous2: 0.0,
+        },
+        IntegrationMethod::Trapezoidal => IntegrationCoefficients {
+            current: 2.0 * inv,
+            previous: -2.0 * inv,
+            previous2: 0.0,
+        },
+        IntegrationMethod::Gear2 => IntegrationCoefficients {
+            current: 1.5 * inv,
+            previous: -2.0 * inv,
+            previous2: 0.5 * inv,
+        },
+    })
+}
+
+/// A localized threshold crossing between two accepted transient samples.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EventCrossing {
+    pub time_seconds: f64,
+    pub value: f64,
+    pub rising: bool,
+}
+
+/// Linearly localize a threshold crossing in a continuous scalar observable.
+/// Exact endpoint hits are reported once; flat segments cannot create events.
+pub fn detect_threshold_crossing(
+    t0: f64,
+    y0: f64,
+    t1: f64,
+    y1: f64,
+    threshold: f64,
+) -> Option<EventCrossing> {
+    if ![t0, y0, t1, y1, threshold].iter().all(|x| x.is_finite()) || t1 <= t0 {
+        return None;
+    }
+    let d0 = y0 - threshold;
+    let d1 = y1 - threshold;
+    if d0 == 0.0 || d1 == 0.0 || d0.is_sign_positive() == d1.is_sign_positive() {
+        return None;
+    }
+    let fraction = -d0 / (d1 - d0);
+    if !(0.0..=1.0).contains(&fraction) {
+        return None;
+    }
+    Some(EventCrossing {
+        time_seconds: t0 + fraction * (t1 - t0),
+        value: threshold,
+        rising: y1 > y0,
+    })
+}
+
+/// Estimate an explicit stability ceiling for a linear passive RC network.
+/// Returns `None` for invalid data or when the network has no finite RC pole.
+/// Implicit methods do not need this bound; it is useful to cap explicit
+/// companion models coupled to this solver.
+pub fn rc_stability_step(elements: &[Element]) -> Option<f64> {
+    let mut fastest_rate = 0.0_f64;
+    for capacitor in elements {
+        let Element::Capacitor { id, a, b, farads } = *capacitor else { continue };
+        if !farads.is_finite() || farads <= 0.0 {
+            return None;
+        }
+        let conductance: f64 = elements.iter().filter_map(|element| {
+            if let Element::Resistor { a: p, b: q, ohms, .. } = *element {
+                if !ohms.is_finite() || ohms <= 0.0 {
+                    return Some(f64::NAN);
+                }
+                let attached = (p == a && q == b) || (p == b && q == a)
+                    || ((p == a || p == b) && (q.0 == 0 || q == a || q == b))
+                    || ((q == a || q == b) && (p.0 == 0 || p == a || p == b));
+                attached.then_some(ohms.recip())
+            } else { None }
+        }).sum();
+        if !conductance.is_finite() { return None; }
+        if conductance > 0.0 {
+            fastest_rate = fastest_rate.max(conductance / farads);
+        }
+        let _ = id;
+    }
+    (fastest_rate > 0.0).then_some(0.5 / fastest_rate)
+}
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Resistor {

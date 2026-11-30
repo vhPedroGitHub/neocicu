@@ -3,7 +3,7 @@
 use neocicu_model::{ComponentId, Model, PinId};
 
 use crate::geom::Point;
-use crate::layout::{component_bounds, pin_positions, BODY_HIT_PADDING_MM, PIN_HIT_RADIUS_MM};
+use crate::layout::{component_bounds_with_symbol, pin_positions_with_symbol, BODY_HIT_PADDING_MM, PIN_HIT_RADIUS_MM};
 use crate::scene::Scene;
 
 /// What is under a point.
@@ -40,7 +40,7 @@ pub fn hit_test(scene: &Scene, model: &Model, point: Point, tolerance_mm: f32) -
     for component in model.components.iter().rev() {
         let placement = scene.placement(&component.id);
         // pins first
-        for (pin_id, pin_point) in pin_positions(component, placement) {
+        for (pin_id, pin_point) in pin_positions_with_symbol(component, placement, scene.symbol(&component.id)) {
             if point.sub(pin_point).length() <= PIN_HIT_RADIUS_MM + tolerance_mm {
                 return Hit::Pin {
                     component: component.id.clone(),
@@ -48,7 +48,7 @@ pub fn hit_test(scene: &Scene, model: &Model, point: Point, tolerance_mm: f32) -
                 };
             }
         }
-        if component_bounds(component, placement)
+        if component_bounds_with_symbol(component, placement, scene.symbol(&component.id))
             .expand(BODY_HIT_PADDING_MM + tolerance_mm)
             .contains(point)
         {

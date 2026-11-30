@@ -14,13 +14,14 @@ use eframe::egui::{
     Vec2,
 };
 use neocicu_model::{ComponentId, ComponentKind, Model};
-use neocicu_schematic::layout::{body_rect, component_bounds, pin_local};
+use neocicu_schematic::layout::{body_rect_with_symbol, component_bounds_with_symbol, pin_positions_with_symbol};
 use neocicu_schematic::ops;
 use neocicu_schematic::{
     hit::hit_test, marquee::marquee_rect, marquee::marquee_select, AlignEdge, Canvas,
     DistributeAxis, Drag, Hit, MarqueeMode, Placement, Point, Rect, SchematicHistory, SpatialIndex,
     Tool,
 };
+use neocicu_schematic::SymbolGraphic;
 
 /// Grid step multiplier for Shift+arrow nudge.
 pub const NUDGE_MULTIPLIER: f32 = 10.0;
@@ -164,7 +165,7 @@ fn toolbar(
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.label("Tool:");
-        for tool in [Tool::Select, Tool::Marquee, Tool::Pan] {
+        for tool in [Tool::Select, Tool::Marquee, Tool::Pan, Tool::Wire] {
             if ui
                 .selectable_label(canvas.tool == tool, tool.label())
                 .clicked()
@@ -320,7 +321,7 @@ pub fn content_bounds(history: &SchematicHistory) -> Option<Rect> {
     let scene = history.scene();
     let mut acc: Option<Rect> = None;
     for c in &history.model().components {
-        let b = component_bounds(c, scene.placement(&c.id));
+        let b = component_bounds_with_symbol(c, scene.placement(&c.id), scene.symbol(&c.id));
         acc = Some(match acc {
             Some(a) => a.union(b),
             None => b,
@@ -423,6 +424,7 @@ fn render_workspace_inner(
     if canvas.grid.visible {
         draw_grid(&painter, canvas, view_rect, palette);
     }
+    draw_wiring(&painter, canvas, model, scene, view_rect, palette);
 
     // cached spatial index, rebuilt only when the scene/model changes
     let version = history.as_ref().map_or(0, SchematicHistory::scene_version);
@@ -450,7 +452,7 @@ fn render_workspace_inner(
         let body_screen = rect_to_egui(
             canvas
                 .camera
-                .world_rect_to_screen(body_rect(component, placement), view_rect),
+                .world_rect_to_screen(body_rect_with_symbol(component, placement, scene.symbol(&component.id)), view_rect),
         );
         let selected = canvas.selection.contains(&component.id);
         draw_component(
@@ -462,6 +464,7 @@ fn render_workspace_inner(
             palette,
             detail,
             selected,
+            scene.symbol(&component.id),
             view_rect,
         );
     }
@@ -470,6 +473,7 @@ fn render_workspace_inner(
         &painter,
         canvas,
         model,
+        scene,
         canvas.index_cache.as_ref(),
         view_rect,
         palette,
@@ -603,6 +607,81 @@ fn draw_grid(painter: &Painter, canvas: &Canvas, viewport: Rect, palette: Palett
     }
 }
 
+fn draw_wiring(painter: &Painter, canvas: &Canvas, model: &Model, scene: &neocicu_schematic::Scene, viewport: Rect, palette: Palette) {
+    let stroke = Stroke::new(2.0, palette.pin);
+    for wire in &scene.wiring.wires {
+        for pair in wire.vertices.windows(2) {
+            let from = to_egui(canvas.camera.world_to_screen(pair[0], viewport));
+            let to = to_egui(canvas.camera.world_to_screen(pair[1], viewport));
+            painter.line_segment([from, to], stroke);
+        }
+    }
+    for (component, pin) in &scene.wiring.no_connect {
+        if let Some(point) = pin_world_position(model, scene, component, pin.as_str()) {
+            let screen = to_egui(canvas.camera.world_to_screen(point, viewport));
+            painter.line_segment([screen + Vec2::new(-4.0, -4.0), screen + Vec2::new(4.0, 4.0)], Stroke::new(1.5, palette.pin_pending));
+            painter.line_segment([screen + Vec2::new(-4.0, 4.0), screen + Vec2::new(4.0, -4.0)], Stroke::new(1.5, palette.pin_pending));
+        }
+    }
+    for label in &scene.wiring.labels {
+        if let Some(point) = wire_node_position(model, scene, &label.at) {
+            let screen = to_egui(canvas.camera.world_to_screen(point, viewport));
+            let text = if label.ground { "GND" } else { &label.name };
+            painter.text(screen + Vec2::new(4.0, -4.0), egui::Align2::LEFT_BOTTOM, text, egui::FontId::proportional(9.0), palette.component_text);
+        }
+    }
+}
+
+fn wire_node_position(model: &Model, scene: &neocicu_schematic::Scene, node: &neocicu_schematic::WireNode) -> Option<Point> {
+    match node {
+        neocicu_schematic::WireNode::Pin { component, pin } => pin_world_position(model, scene, component, pin.as_str()),
+        neocicu_schematic::WireNode::Junction(id) => scene.wiring.wires.iter().find_map(|wire| {
+            if matches!(&wire.start, neocicu_schematic::WireNode::Junction(found) if found == id) { return wire.vertices.first().copied(); }
+            if matches!(&wire.end, neocicu_schematic::WireNode::Junction(found) if found == id) { return wire.vertices.last().copied(); }
+            None
+        }),
+    }
+}
+
+fn pin_world_position(model: &Model, scene: &neocicu_schematic::Scene, component_id: &ComponentId, pin_id: &str) -> Option<Point> {
+    let component = model.components.iter().find(|component| &component.id == component_id)?;
+    pin_positions_with_symbol(component, scene.placement(component_id), scene.symbol(component_id))
+        .into_iter().find(|(pin, _)| pin.as_str() == pin_id).map(|(_, point)| point)
+}
+
+fn wire_between(
+    history: &mut SchematicHistory,
+    start_component: &ComponentId,
+    start_pin: &str,
+    end_component: &ComponentId,
+    end_pin: &str,
+) -> Result<(), String> {
+    let model = history.model();
+    let scene = history.scene();
+    let start_component_data = model.components.iter().find(|component| &component.id == start_component)
+        .ok_or_else(|| "start component no longer exists".to_string())?;
+    let end_component_data = model.components.iter().find(|component| &component.id == end_component)
+        .ok_or_else(|| "end component no longer exists".to_string())?;
+    let start_id = start_component_data.pins.iter().find(|pin| pin.id.as_str() == start_pin)
+        .map(|pin| pin.id.clone()).ok_or_else(|| "start pin no longer exists".to_string())?;
+    let end_id = end_component_data.pins.iter().find(|pin| pin.id.as_str() == end_pin)
+        .map(|pin| pin.id.clone()).ok_or_else(|| "end pin no longer exists".to_string())?;
+    let start = pin_positions_with_symbol(start_component_data, scene.placement(start_component), scene.symbol(start_component))
+        .into_iter().find(|(pin, _)| pin == &start_id).map(|(_, point)| point)
+        .ok_or_else(|| "start pin has no schematic position".to_string())?;
+    let end = pin_positions_with_symbol(end_component_data, scene.placement(end_component), scene.symbol(end_component))
+        .into_iter().find(|(pin, _)| pin == &end_id).map(|(_, point)| point)
+        .ok_or_else(|| "end pin has no schematic position".to_string())?;
+    let mut index = scene.wiring.wires.len() + 1;
+    while scene.wiring.wires.iter().any(|wire| wire.id == format!("wire-{index}")) { index += 1; }
+    let wire = ops::route_between_pins(
+        format!("wire-{index}"),
+        (start_component.clone(), start_id, start),
+        (end_component.clone(), end_id, end),
+    );
+    ops::add_wire(history, wire)
+}
+
 fn draw_grid_lines(
     painter: &Painter,
     canvas: &Canvas,
@@ -668,19 +747,16 @@ fn draw_component(
     palette: Palette,
     detail: bool,
     selected: bool,
+    symbol: Option<&neocicu_schematic::SymbolDefinition>,
     view_rect: Rect,
 ) {
-    painter.rect_filled(
-        body_screen,
-        egui::CornerRadius::same(1),
-        palette.component_body,
-    );
-    painter.rect_stroke(
-        body_screen,
-        egui::CornerRadius::same(1),
-        Stroke::new(1.0, palette.component_stroke),
-        StrokeKind::Inside,
-    );
+    let has_graphics = symbol.is_some_and(|symbol| !symbol.graphics.is_empty());
+    if has_graphics {
+        draw_symbol_graphics(painter, canvas, placement.position, symbol.unwrap(), view_rect, palette.component_stroke);
+    } else {
+        painter.rect_filled(body_screen, egui::CornerRadius::same(1), palette.component_body);
+        painter.rect_stroke(body_screen, egui::CornerRadius::same(1), Stroke::new(1.0, palette.component_stroke), StrokeKind::Inside);
+    }
     if selected {
         painter.rect_stroke(
             body_screen.expand(3.0),
@@ -690,19 +766,29 @@ fn draw_component(
         );
     }
 
-    let count = component.pins.len();
     let body_center_screen = body_screen.center();
-    for (i, pin) in component.pins.iter().enumerate() {
-        let local = pin_local(component, i, count);
-        let pin_world = placement.position.add(local);
+    for (pin_id, pin_world) in pin_positions_with_symbol(component, placement, symbol) {
         let pin_screen = to_egui(canvas.camera.world_to_screen(pin_world, view_rect));
+        let direction = pin_screen - body_center_screen;
+        let abs_direction = Vec2::new(direction.x.abs(), direction.y.abs());
+        let edge = if direction.length_sq() <= f32::EPSILON {
+            body_center_screen
+        } else if abs_direction.x / body_screen.width() >= abs_direction.y / body_screen.height() {
+            let x = body_screen.center().x + direction.x.signum() * body_screen.width() * 0.5;
+            let y = body_center_screen.y + direction.y * ((x - body_center_screen.x) / direction.x);
+            Pos2::new(x, y)
+        } else {
+            let y = body_screen.center().y + direction.y.signum() * body_screen.height() * 0.5;
+            let x = body_center_screen.x + direction.x * ((y - body_center_screen.y) / direction.y);
+            Pos2::new(x, y)
+        };
         painter.line_segment(
-            [body_center_screen, pin_screen],
+            [edge, pin_screen],
             Stroke::new(1.0, palette.pin),
         );
         let pending = match &canvas.pending_pin {
             Some((pid_component, pid_pin)) => {
-                pid_component == &component.id && pid_pin == pin.id.as_str()
+                pid_component == &component.id && pid_pin == pin_id.as_str()
             }
             None => false,
         };
@@ -719,7 +805,7 @@ fn draw_component(
             painter.text(
                 Pos2::new(pin_screen.x + 3.0, pin_screen.y),
                 egui::Align2::LEFT_CENTER,
-                pin.display_name(),
+                component.pins.iter().find(|pin| pin.id == pin_id).map_or("", |pin| pin.display_name()),
                 egui::FontId::proportional(8.0),
                 palette.component_text,
             );
@@ -748,13 +834,24 @@ fn draw_component(
                 palette.component_text,
             );
         }
-        painter.text(
-            body_screen.center(),
-            egui::Align2::CENTER_CENTER,
-            component.kind.serde_name(),
-            egui::FontId::proportional(8.0),
-            palette.hint_text,
-        );
+        if !has_graphics {
+            painter.text(body_screen.center(), egui::Align2::CENTER_CENTER, component.kind.serde_name(), egui::FontId::proportional(8.0), palette.hint_text);
+        }
+    }
+}
+
+fn draw_symbol_graphics(painter: &Painter, canvas: &Canvas, origin: Point, symbol: &neocicu_schematic::SymbolDefinition, view_rect: Rect, color: Color32) {
+    let screen = |point: Point| to_egui(canvas.camera.world_to_screen(origin.add(point), view_rect));
+    let stroke = Stroke::new(1.5, color);
+    for graphic in &symbol.graphics {
+        match graphic {
+            SymbolGraphic::Line { from, to } => { painter.line_segment([screen(*from), screen(*to)], stroke); }
+            SymbolGraphic::Circle { center, radius } => { painter.circle_stroke(screen(*center), radius * canvas.camera.zoom, stroke); }
+            SymbolGraphic::Polyline { points, closed } => {
+                for pair in points.windows(2) { painter.line_segment([screen(pair[0]), screen(pair[1])], stroke); }
+                if *closed && points.len() > 2 { painter.line_segment([screen(*points.last().unwrap()), screen(points[0])], stroke); }
+            }
+        }
     }
 }
 
@@ -762,6 +859,7 @@ fn draw_move_ghosts(
     painter: &Painter,
     canvas: &Canvas,
     model: &Model,
+    scene: &neocicu_schematic::Scene,
     index: Option<&SpatialIndex>,
     view_rect: Rect,
     palette: Palette,
@@ -784,7 +882,7 @@ fn draw_move_ghosts(
         let r = rect_to_egui(
             canvas
                 .camera
-                .world_rect_to_screen(body_rect(component, Placement::at(ghost_pos)), view_rect),
+                .world_rect_to_screen(body_rect_with_symbol(component, Placement::at(ghost_pos), scene.symbol(&component.id)), view_rect),
         );
         painter.rect_filled(r, egui::CornerRadius::same(1), palette.ghost);
         painter.rect_stroke(
@@ -943,6 +1041,7 @@ fn handle_pointer(
         && !canvas.drag.is_active()
         && !canvas.space_down
         && canvas.tool != Tool::Pan
+        && canvas.tool != Tool::Wire
     {
         // start_world = PRESS ORIGIN in world (egui `drag_started` fires after
         // threshold move; `interact_pointer_pos` is then current, not press).
@@ -955,6 +1054,25 @@ fn handle_pointer(
             Some(h) => hit_test(h.scene(), h.model(), start_world, 0.0),
             None => Hit::Empty,
         };
+        if canvas.tool == Tool::Wire {
+            match hit {
+                Hit::Pin { component, pin } => {
+                    let next = (component, pin.as_str().to_string());
+                    if let Some((first_component, first_pin)) = canvas.pending_pin.take() {
+                        if let Some(h) = history.as_mut() {
+                            match wire_between(h, &first_component, &first_pin, &next.0, &next.1) {
+                                Ok(()) => { clear_error(canvas); push_activity(activity, "Wire placed"); }
+                                Err(error) => set_error(canvas, activity, format!("Wire placement failed: {error}")),
+                            }
+                        }
+                    } else {
+                        canvas.pending_pin = Some(next);
+                    }
+                }
+                Hit::Empty | Hit::Component(_) => canvas.pending_pin = None,
+            }
+            return;
+        }
         match hit {
             Hit::Pin { component, pin } => {
                 canvas.pending_pin = Some((component, pin.as_str().to_string()));
@@ -1641,6 +1759,179 @@ pub fn render_project(
             {
                 let at = canvas.camera.center;
                 add_component_at(history, canvas, at, kind, activity);
+            }
+        }
+    });
+    ui.collapsing("Symbol library", |ui| {
+        ui.label("Search built-in symbols");
+        ui.text_edit_singleline(&mut canvas.symbol_search);
+        ui.horizontal(|ui| {
+            ui.text_edit_singleline(&mut canvas.symbol_draft_name)
+                .on_hover_text("Name for a new two-pin custom symbol");
+            if ui.button("Create custom").clicked() {
+                let name = canvas.symbol_draft_name.trim().to_string();
+                if !name.is_empty() {
+                    let id = format!("custom:{}", name.to_lowercase().replace(' ', "_"));
+                    let symbol = neocicu_schematic::SymbolDefinition {
+                        id,
+                        name: name.clone(),
+                        description: "User-created two-pin symbol".into(),
+                        kind: ComponentKind::Other,
+                        body: neocicu_schematic::Size::new(10.0, 8.0),
+                        graphics: vec![],
+                        pins: vec![
+                            neocicu_schematic::SymbolPin {
+                                pin: neocicu_model::Pin::new("1", neocicu_model::PinKind::Passive),
+                                position: Point::new(-10.0, 0.0),
+                            },
+                            neocicu_schematic::SymbolPin {
+                                pin: neocicu_model::Pin::new("2", neocicu_model::PinKind::Passive),
+                                position: Point::new(10.0, 0.0),
+                            },
+                        ],
+                        variants: vec![],
+                        custom: true,
+                    };
+                    let mut library = neocicu_schematic::SymbolLibrary::builtins();
+                    for existing in canvas.custom_symbols.iter().cloned() {
+                        let _ = library.add(existing);
+                    }
+                    if library.add(symbol.clone()).is_ok() {
+                        canvas.custom_symbols.retain(|existing| existing.id != symbol.id);
+                        canvas.custom_symbols.push(symbol);
+                        canvas.symbol_draft_name.clear();
+                    }
+                }
+            }
+        });
+        ui.collapsing("Edit custom symbol pins", |ui| {
+            for symbol in &mut canvas.custom_symbols {
+                let mut apply = false;
+                ui.collapsing(symbol.name.as_str(), |ui| {
+                    for pin in &mut symbol.pins {
+                        ui.horizontal(|ui| {
+                            ui.label(pin.pin.display_name());
+                            ui.add(egui::DragValue::new(&mut pin.position.x).speed(0.1).prefix("x "));
+                            ui.add(egui::DragValue::new(&mut pin.position.y).speed(0.1).prefix("y "));
+                        });
+                    }
+                    apply = ui.button("Apply to placed instances").clicked();
+                });
+                if apply {
+                    if let Some(h) = history.as_mut() {
+                        if let Err(error) = ops::update_symbol_instances(h, symbol) {
+                            push_activity(activity, format!("Symbol edit failed: {error}"));
+                        }
+                    }
+                }
+            }
+        });
+        let mut library = neocicu_schematic::SymbolLibrary::builtins();
+        for symbol in canvas.custom_symbols.iter().cloned() {
+            let _ = library.add(symbol);
+        }
+        let matches = library.search(&canvas.symbol_search, None);
+        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+            if matches.is_empty() {
+                ui.label("No matching symbols.");
+            }
+            for symbol in matches {
+                let response = ui.add_enabled(history.is_some(), egui::Button::new(symbol.name.as_str()))
+                    .on_hover_text(format!("{} · {} pin(s)", symbol.description, symbol.pins.len()));
+                if response.clicked() {
+                    let at = canvas.camera.center;
+                    if let Some(h) = history.as_mut() {
+                        match ops::place_symbol(h, symbol, at, "", canvas.grid) {
+                            Ok(id) => { canvas.selection.set([id]); clear_error(canvas); }
+                            Err(error) => set_error(canvas, activity, format!("Symbol placement failed: {error}")),
+                        }
+                    }
+                }
+                for variant in &symbol.variants {
+                    let response = ui.add_enabled(history.is_some(), egui::Button::new(format!("  ↳ {}", variant.name)));
+                    if response.clicked() {
+                        let at = canvas.camera.center;
+                        if let Some(resolved) = library.resolve_variant(&symbol.id, &variant.id) {
+                            if let Some(h) = history.as_mut() {
+                                match ops::place_symbol(h, &resolved, at, "", canvas.grid) {
+                                    Ok(id) => { canvas.selection.set([id]); clear_error(canvas); }
+                                    Err(error) => set_error(canvas, activity, format!("Symbol placement failed: {error}")),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    });
+    ui.collapsing("Net tools", |ui| {
+        if ui.add_enabled(history.is_some(), egui::Button::new("Run ERC")).clicked() {
+            if let Some(h) = history.as_ref() {
+                match neocicu_schematic::erc::check(h.model(), &h.scene().wiring) {
+                    Ok(report) => {
+                        push_activity(activity, format!("ERC: {} error(s), {} warning(s)", report.error_count(), report.warning_count()));
+                        for issue in report.issues.iter().take(12) {
+                            push_activity(activity, format!("{} [{}] {}", match issue.severity { neocicu_schematic::ErcSeverity::Error => "error", neocicu_schematic::ErcSeverity::Warning => "warning" }, issue.code, issue.message));
+                        }
+                    }
+                    Err(error) => push_activity(activity, format!("ERC extraction failed: {error:?}")),
+                }
+            }
+        }
+        if let Some((component, pin)) = &canvas.pending_pin {
+            ui.label(format!("Selected pin: {component}:{pin}"));
+            ui.add(egui::TextEdit::singleline(&mut canvas.net_label_draft).hint_text("Net name"));
+            ui.checkbox(&mut canvas.net_label_global, "Global within this sheet");
+            ui.checkbox(&mut canvas.net_label_ground, "Ground");
+            if ui.button("Add label").clicked() {
+                if let Some(history) = history.as_mut() {
+                    let mut index = history.scene().wiring.labels.len() + 1;
+                    while history.scene().wiring.labels.iter().any(|label| label.id == format!("label-{index}")) { index += 1; }
+                    let label = neocicu_schematic::NetLabel {
+                        id: format!("label-{index}"),
+                        name: canvas.net_label_draft.trim().to_string(),
+                        at: neocicu_schematic::WireNode::Pin { component: component.clone(), pin: pin.as_str().into() },
+                        global: canvas.net_label_global,
+                        ground: canvas.net_label_ground,
+                    };
+                    match ops::add_net_label(history, label) {
+                        Ok(()) => { canvas.net_label_draft.clear(); clear_error(canvas); }
+                        Err(error) => set_error(canvas, activity, format!("Net label failed: {error}")),
+                    }
+                }
+            }
+            if ui.button("Mark no-connect").clicked() {
+                if let Some(history) = history.as_mut() {
+                    match ops::mark_no_connect(history, component.clone(), pin.as_str().into()) {
+                        Ok(()) => { canvas.pending_pin = None; clear_error(canvas); }
+                        Err(error) => set_error(canvas, activity, format!("No-connect failed: {error}")),
+                    }
+                }
+            }
+        } else {
+            ui.label("Select a pin on the canvas to add a label or no-connect marker.");
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.add_enabled(history.is_some(), egui::Button::new("Annotate refs")).clicked() {
+            if let Some(history) = history.as_mut() {
+                match ops::annotate_missing_references(history) {
+                    Ok(count) => push_activity(activity, format!("Assigned {count} reference(s)")),
+                    Err(error) => push_activity(activity, format!("Annotation failed: {error}")),
+                }
+            }
+        }
+        if ui.add_enabled(history.is_some(), egui::Button::new("Copy BOM CSV")).clicked() {
+            if let Some(history) = history.as_ref() {
+                ui.ctx().copy_text(neocicu_schematic::bill_of_materials(history.model()).to_csv());
+            }
+        }
+        if ui.add_enabled(history.is_some(), egui::Button::new("Copy SVG")).clicked() {
+            if let Some(history) = history.as_ref() {
+                match neocicu_schematic::export_svg(history.model(), history.scene(), 1280, 720) {
+                    Ok(svg) => ui.ctx().copy_text(svg),
+                    Err(error) => push_activity(activity, format!("SVG export failed: {error:?}")),
+                }
             }
         }
     });

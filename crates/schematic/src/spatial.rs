@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use neocicu_model::{ComponentId, Model};
 
 use crate::geom::Rect;
-use crate::layout::component_bounds;
+use crate::layout::component_bounds_with_symbol;
 use crate::scene::Scene;
 
 /// Uniform-grid index mapping cell -> component ids.
@@ -44,7 +44,7 @@ impl SpatialIndex {
         self.model_order.clear();
         let cell = self.cell_size_mm;
         for (order, component) in model.components.iter().enumerate() {
-            let b = component_bounds(component, scene.placement(&component.id));
+            let b = component_bounds_with_symbol(component, scene.placement(&component.id), scene.symbol(&component.id));
             self.bounds.insert(component.id.clone(), b);
             self.model_order.insert(component.id.clone(), order);
             let (x0, y0) = cell_of(b.min, cell);

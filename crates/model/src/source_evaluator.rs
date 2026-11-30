@@ -3,7 +3,7 @@
 //! Time is expressed in seconds and values retain their signed volts/amperes.
 //! This prepares an ideal-source value only; it does not perform transient
 //! analysis or apply terminal polarity to a circuit.
-use crate::source::{FileSourceRef, PulseWaveform, PwlPoint, SourceQuantity, SourceSpec, Waveform};
+use crate::source::{FileSourceRef, NoiseKind, NoiseWaveform, PulseWaveform, PwlPoint, SourceQuantity, SourceSpec, Waveform};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -28,6 +28,9 @@ pub enum EvaluationError {
     /// Input exceeded a documented parser bound.
     #[error("waveform CSV exceeds parser limits")]
     LimitExceeded,
+    /// Noise sampling interval was not finite and positive.
+    #[error("noise sample interval must be finite and positive")]
+    InvalidNoisePeriod,
 }
 
 /// Bounds for caller-provided waveform CSV.
@@ -183,6 +186,48 @@ pub fn evaluate(source: &SourceSpec, time_s: f64) -> Result<f64, EvaluationError
     } else {
         Err(EvaluationError::Overflow)
     }
+}
+
+/// Evaluate a source, including seeded noise sampled on a caller-declared
+/// fixed time grid. Uniform amplitude is the half-range; Gaussian amplitude
+/// is the standard deviation. Repeated evaluation in one time bucket returns
+/// the same sample, independent of call order.
+pub fn evaluate_sampled(source: &SourceSpec, time_s: f64, noise_sample_period_s: f64) -> Result<f64, EvaluationError> {
+    if !time_s.is_finite() || time_s < 0.0 { return Err(EvaluationError::InvalidTime); }
+    if let Waveform::Noise(noise) = &source.waveform {
+        if !noise_sample_period_s.is_finite() || noise_sample_period_s <= 0.0 { return Err(EvaluationError::InvalidNoisePeriod); }
+        if source.validate("source").is_err() { return Err(EvaluationError::Unsupported); }
+        let index = (time_s / noise_sample_period_s).floor();
+        if !index.is_finite() || index >= u64::MAX as f64 { return Err(EvaluationError::Overflow); }
+        sample_noise(*noise, index as u64)
+    } else {
+        evaluate(source, time_s)
+    }
+}
+
+fn sample_noise(noise: NoiseWaveform, index: u64) -> Result<f64, EvaluationError> {
+    let value = match noise.distribution {
+        NoiseKind::Uniform => (2.0 * uniform01(splitmix64(noise.seed ^ index)) - 1.0) * noise.amplitude,
+        NoiseKind::Gaussian => {
+            let first = uniform01(splitmix64(noise.seed ^ index.wrapping_mul(2)));
+            let second = uniform01(splitmix64(noise.seed ^ index.wrapping_mul(2).wrapping_add(1)));
+            noise.amplitude * (-2.0 * first.ln()).sqrt() * (std::f64::consts::TAU * second).cos()
+        }
+        NoiseKind::Other => return Err(EvaluationError::Unsupported),
+    };
+    if value.is_finite() { Ok(value) } else { Err(EvaluationError::Overflow) }
+}
+
+fn splitmix64(mut value: u64) -> u64 {
+    value = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
+
+fn uniform01(value: u64) -> f64 {
+    // Midpoints of 2^53 buckets avoid both endpoints, needed by Box–Muller.
+    ((value >> 11) as f64 + 0.5) / 9_007_199_254_740_992.0
 }
 
 fn pulse(w: &PulseWaveform, t: f64) -> f64 {
