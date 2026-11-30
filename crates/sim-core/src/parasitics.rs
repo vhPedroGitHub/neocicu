@@ -146,7 +146,7 @@ fn trace_length(points: &[[f64; 3]]) -> f64 {
     points
         .windows(2)
         .map(|pair| {
-            let [a, b] = <[[f64; 3]; 2]>::try_from(pair).unwrap();
+            let (a, b) = (pair[0], pair[1]);
             (b[0] - a[0]).hypot(b[1] - a[1]).hypot(b[2] - a[2])
         })
         .sum()
@@ -154,7 +154,9 @@ fn trace_length(points: &[[f64; 3]]) -> f64 {
 
 impl Extracted {
     fn next_id(&self, first: ElementId) -> Result<ElementId, Error> {
-        first.checked_add(self.elements.len()).ok_or(Error::IdOverflow)
+        first
+            .checked_add(self.elements.len())
+            .ok_or(Error::IdOverflow)
     }
 
     fn add_node(&mut self) -> Result<Node, Error> {
@@ -181,7 +183,12 @@ impl Extracted {
         let [a, b] = trace.terminals;
         let junction = if henries > 0.0 { self.add_node()? } else { b };
         let id = self.next_id(first)?;
-        self.elements.push(Element::Resistor { id, a, b: junction, ohms });
+        self.elements.push(Element::Resistor {
+            id,
+            a,
+            b: junction,
+            ohms,
+        });
         if henries > 0.0 {
             self.add_inductance([junction, b], henries, trace.initial_current_a, first)?;
         }
@@ -201,15 +208,30 @@ impl Extracted {
         if capacitor.esr_ohms > 0.0 {
             let junction = self.add_node()?;
             let id = self.next_id(first)?;
-            self.elements.push(Element::Resistor { id, a, b: junction, ohms: capacitor.esr_ohms });
+            self.elements.push(Element::Resistor {
+                id,
+                a,
+                b: junction,
+                ohms: capacitor.esr_ohms,
+            });
             a = junction;
         }
         if capacitor.esl_h > 0.0 {
             let junction = self.add_node()?;
-            self.add_inductance([a, junction], capacitor.esl_h, capacitor.initial_current_a, first)?;
+            self.add_inductance(
+                [a, junction],
+                capacitor.esl_h,
+                capacitor.initial_current_a,
+                first,
+            )?;
             a = junction;
         }
-        self.add_capacitance([a, b], capacitor.capacitance_f, capacitor.initial_voltage_v, first)
+        self.add_capacitance(
+            [a, b],
+            capacitor.capacitance_f,
+            capacitor.initial_voltage_v,
+            first,
+        )
     }
 
     fn add_inductance(

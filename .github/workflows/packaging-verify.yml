@@ -76,6 +76,10 @@ jobs:
         run: |
           choco install nsis --version=3.11 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw "Could not install NSIS 3.11" }
+      - name: Check NSIS packager regressions
+        if: matrix.name == 'windows-x86_64'
+        shell: pwsh
+        run: python -m unittest scripts.packaging.test_windows_nsis
       - name: Build Intel binaries for universal app
         if: matrix.name == 'macos-aarch64'
         shell: bash
