@@ -1,7 +1,7 @@
 //! Deterministic linear R/C/L transient slice using backward Euler and step doubling.
 //!
-//! The caller supplies a fully bound network and source values; no model parsing or
-//! waveform evaluation is performed. Ground is node 0. At `start`, capacitor voltage
+//! The caller supplies a fully bound network and either a source callback or
+//! waveform descriptors via [`sources`]. Ground is node 0. At `start`, capacitor voltage
 //! and inductor current ICs are hard MNA constraints solved jointly with KCL and ideal
 //! voltage sources. Inconsistent or non-unique constrained systems fail explicitly.
 //! Ideal impulses are not modeled. Source values are sampled at every step's right
@@ -10,6 +10,8 @@
 //! duplicate wins). Each declared breakpoint is landed on exactly once.
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
+
+pub mod sources;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Node(pub usize);
@@ -217,12 +219,18 @@ pub fn solve(
             event += 1
         }
         let target = times[event];
-        h = h.min(target - t);
+        let remaining = target - t;
+        h = h.min(remaining);
+        let end = if h == remaining {
+            target
+        } else {
+            (t + h).min(target)
+        };
         if h < o.min_step && target - t > o.min_step * (1.0 + 1e-12) {
             return Err(Error::BudgetExceeded);
         }
         work.attempted_steps += 1;
-        let coarse = advance(node_count, elements, &capv, &indi, h, t + h, source);
+        let coarse = advance(node_count, elements, &capv, &indi, h, end, source);
         work.linear_solves += 1;
         let half = advance(
             node_count,
@@ -236,7 +244,7 @@ pub fn solve(
         work.linear_solves += 1;
         let fine = match half {
             Ok((_, cm, im)) => {
-                let r = advance(node_count, elements, &cm, &im, h * 0.5, t + h, source);
+                let r = advance(node_count, elements, &cm, &im, h * 0.5, end, source);
                 work.linear_solves += 1;
                 r
             }
@@ -283,7 +291,7 @@ pub fn solve(
             h = (h * 0.8 / err.sqrt()).max(o.min_step);
             continue;
         }
-        t = target.min(t + h);
+        t = end;
         v = vf;
         capv = cf;
         indi = ifine;

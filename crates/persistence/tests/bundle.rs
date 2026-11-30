@@ -2,6 +2,9 @@ use neocicu_model::library::{
     Bundle, Category, ComponentLibrary, DeviceDescriptor, Directionality, DocumentationRef,
     SearchQuery,
 };
+use neocicu_model::source::{
+    FileDrivenWaveform, FileSourceRef, SourceQuantity, SourceRole, SourceSpec, Waveform,
+};
 use neocicu_model::{FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef};
 use neocicu_persistence::library::{
     Asset, AssetKind, Catalog, Error, NamedAsset, Scope, Selection,
@@ -57,6 +60,42 @@ fn fixture_catalog() -> Catalog {
         )
         .unwrap();
     catalog
+}
+
+#[test]
+fn waveform_assets_resolve_at_the_pinned_version_with_project_precedence() {
+    let mut catalog = Catalog::default();
+    for (scope, version, csv) in [
+        (Scope::Global, "v1", "time_s,value_v\n0,2\n1,6\n"),
+        (Scope::Project, "v1", "time_s,value_v\n0,4\n1,8\n"),
+        (Scope::Project, "v2", "time_s,value_v\n0,12\n1,16\n"),
+    ] {
+        catalog
+            .register(
+                scope,
+                "stimuli",
+                version,
+                [NamedAsset {
+                    name: "wave.csv".into(),
+                    asset: Asset::WaveformCsv(csv.as_bytes().to_vec()),
+                }],
+            )
+            .unwrap();
+    }
+    let reference = FileSourceRef::new("wave.csv", "csv", "v1").with_library("stimuli");
+    let source = SourceSpec::new(
+        SourceQuantity::Voltage,
+        SourceRole::Independent,
+        Waveform::FileDriven(FileDrivenWaveform::new(reference.clone())),
+    );
+    assert_eq!(
+        catalog.prepare_waveform(&source).unwrap().sample(0.5),
+        Ok(6.0)
+    );
+    assert!(matches!(
+        catalog.waveform_bytes(&FileSourceRef { version: "v3".into(), ..reference }),
+        Err(Error::Missing(name)) if name == "wave.csv"
+    ));
 }
 
 #[test]

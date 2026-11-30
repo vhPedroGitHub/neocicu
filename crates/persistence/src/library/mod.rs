@@ -10,6 +10,8 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::io::Read;
 
 use neocicu_model::library::{Bundle, DocumentationRef};
+use neocicu_model::source::{FileSourceRef, SourceSpec, Waveform};
+use neocicu_model::source_evaluator::{EvaluationError, PreparedWaveform, MAX_CSV_BYTES};
 use neocicu_model::{FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef, ValidationError};
 use thiserror::Error;
 
@@ -29,6 +31,7 @@ pub enum AssetKind {
     Model3d,
     Spice,
     Documentation,
+    Waveform,
 }
 
 /// Stored source data. Neither registration nor resolution executes content.
@@ -44,6 +47,8 @@ pub enum Asset {
     /// Inert documentation text (for example a datasheet excerpt). The
     /// catalog stores text only; it does not fetch or open document paths.
     Documentation(String),
+    /// Raw waveform CSV supplied explicitly by the caller.
+    WaveformCsv(Vec<u8>),
 }
 
 impl Asset {
@@ -54,6 +59,7 @@ impl Asset {
             Self::Model3d { .. } => AssetKind::Model3d,
             Self::Spice(_) => AssetKind::Spice,
             Self::Documentation(_) => AssetKind::Documentation,
+            Self::WaveformCsv(_) => AssetKind::Waveform,
         }
     }
 }
@@ -171,6 +177,8 @@ pub enum Error {
     Invalid(String),
     #[error("invalid component bundle: {0}")]
     InvalidBundle(#[from] ValidationError),
+    #[error("invalid waveform source: {0}")]
+    InvalidWaveform(#[from] EvaluationError),
     #[error("duplicate library asset: {0}")]
     Duplicate(String),
     #[error("library asset was not found: {0}")]
@@ -204,6 +212,9 @@ impl Catalog {
         for NamedAsset { name, asset } in assets {
             if name.trim().is_empty() {
                 return Err(Error::Invalid("blank asset name".into()));
+            }
+            if matches!(&asset, Asset::WaveformCsv(bytes) if bytes.len() > MAX_CSV_BYTES) {
+                return Err(EvaluationError::LimitExceeded.into());
             }
             let kind = asset.kind();
             let id = (kind, lookup_name(kind, &name));
@@ -249,6 +260,37 @@ impl Catalog {
             }
         }
         Err(Error::Missing(selection.name.into()))
+    }
+
+    /// Resolve and prepare a file-driven source at its exact catalog version.
+    /// Project assets shadow global assets as with other catalog lookups.
+    pub fn prepare_waveform(&self, source: &SourceSpec) -> Result<PreparedWaveform, Error> {
+        source.validate("source")?;
+        let Waveform::FileDriven(waveform) = &source.waveform else {
+            return Err(Error::Invalid("expected a file-driven source".into()));
+        };
+        let bytes = self.waveform_bytes(&waveform.file)?;
+        Ok(PreparedWaveform::from_csv(
+            &waveform.file,
+            source.quantity,
+            bytes,
+        )?)
+    }
+
+    /// Resolve raw bytes by exact version, leaving content validation to the
+    /// waveform parser.
+    pub fn waveform_bytes(&self, reference: &FileSourceRef) -> Result<&[u8], Error> {
+        reference.validate("waveform")?;
+        let asset = self.resolve(Selection {
+            kind: AssetKind::Waveform,
+            name: &reference.name,
+            namespace: reference.library.as_deref(),
+            version: Some(&reference.version),
+        })?;
+        let Asset::WaveformCsv(bytes) = asset.asset else {
+            return Err(Error::Invalid("expected a waveform CSV asset".into()));
+        };
+        Ok(bytes)
     }
 
     /// Resolve all artifacts named by a component bundle.

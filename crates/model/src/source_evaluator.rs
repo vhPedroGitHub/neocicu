@@ -4,6 +4,7 @@
 //! This prepares an ideal-source value only; it does not perform transient
 //! analysis or apply terminal polarity to a circuit.
 use crate::source::{FileSourceRef, PulseWaveform, PwlPoint, SourceQuantity, SourceSpec, Waveform};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 /// Evaluation failures, including invalid time and unsupported descriptors.
@@ -18,9 +19,9 @@ pub enum EvaluationError {
     /// The computed result was not finite.
     #[error("evaluation overflowed")]
     Overflow,
-    /// A digest was supplied but this crate cannot verify it.
-    #[error("SHA-256 verification is unsupported; refusing unverified waveform data")]
-    DigestVerificationUnsupported,
+    /// The exact file bytes did not match the declared digest.
+    #[error("waveform file SHA-256 digest mismatch")]
+    DigestMismatch,
     /// Caller-provided data is not a valid supported waveform CSV.
     #[error("invalid waveform CSV: {0}")]
     InvalidData(&'static str),
@@ -44,16 +45,15 @@ pub struct PreparedWaveform {
 impl PreparedWaveform {
     /// Parse strict CSV bytes supplied by the caller. Header must be exactly
     /// `time_s,value_v` for voltage or `time_s,value_a` for current. No I/O is
-    /// performed. SHA-256-pinned refs are rejected because this crate has no
-    /// digest verifier, rather than being accepted without verification.
+    /// performed. If the reference pins a SHA-256 digest, the exact bytes
+    /// must match the digest before they are parsed.
     pub fn from_csv(
         file: &FileSourceRef,
         quantity: SourceQuantity,
         bytes: &[u8],
     ) -> Result<Self, EvaluationError> {
-        if file.sha256.is_some() {
-            return Err(EvaluationError::DigestVerificationUnsupported);
-        }
+        file.validate("waveform")
+            .map_err(|_| EvaluationError::InvalidData("invalid file reference"))?;
         if file.format != "csv" || quantity == SourceQuantity::Unspecified {
             return Err(EvaluationError::InvalidData(
                 "format or quantity is unsupported",
@@ -61,6 +61,12 @@ impl PreparedWaveform {
         }
         if bytes.len() > MAX_CSV_BYTES {
             return Err(EvaluationError::LimitExceeded);
+        }
+        if let Some(expected) = &file.sha256 {
+            let actual = format!("{:x}", Sha256::digest(bytes));
+            if !expected.eq_ignore_ascii_case(&actual) {
+                return Err(EvaluationError::DigestMismatch);
+            }
         }
         let text =
             std::str::from_utf8(bytes).map_err(|_| EvaluationError::InvalidData("not UTF-8"))?;
@@ -183,17 +189,34 @@ fn pulse(w: &PulseWaveform, t: f64) -> f64 {
     if t < w.delay_s {
         return w.initial;
     }
-    let phase = (t - w.delay_s) % w.period_s;
-    let delta = w.pulsed - w.initial;
-    if w.rise_s > 0.0 && phase < w.rise_s {
-        return w.initial + delta * (phase / w.rise_s);
+    let elapsed = t - w.delay_s;
+    let cycle = (elapsed / w.period_s).floor();
+    if cycle >= 9_007_199_254_740_992.0 {
+        return pulse_in_cycle(w, elapsed % w.period_s, 0.0);
     }
-    if phase < w.width_s {
+    let start = |index: f64| w.delay_s + index * w.period_s;
+    let mut base = start(cycle);
+    // Compare against reconstructed absolute times. Division and remainder
+    // can place a timestamp computed as delay + cycle*period on the old cycle.
+    if base > t {
+        base = start(cycle - 1.0);
+    } else if start(cycle + 1.0) <= t {
+        base = start(cycle + 1.0);
+    }
+    pulse_in_cycle(w, t, base)
+}
+
+fn pulse_in_cycle(w: &PulseWaveform, t: f64, base: f64) -> f64 {
+    let delta = w.pulsed - w.initial;
+    if w.rise_s > 0.0 && t < base + w.rise_s {
+        return w.initial + delta * ((t - base) / w.rise_s);
+    }
+    let fall_start = base + w.width_s;
+    if t < fall_start {
         return w.pulsed;
     }
-    let fall_start = w.width_s;
-    if w.fall_s > 0.0 && phase >= fall_start && phase - fall_start < w.fall_s {
-        return w.pulsed - delta * ((phase - fall_start) / w.fall_s);
+    if w.fall_s > 0.0 && t < base + (w.width_s + w.fall_s) {
+        return w.pulsed - delta * ((t - fall_start) / w.fall_s);
     }
     w.initial
 }
@@ -399,11 +422,18 @@ mod tests {
     }
 
     #[test]
-    fn csv_fails_closed_when_digest_verification_is_unavailable() {
-        let file = FileSourceRef::new("wave.csv", "csv", "v1").with_sha256("a".repeat(64));
+    fn csv_verifies_the_exact_bytes_of_pinned_files() {
+        let file = FileSourceRef::new("wave.csv", "csv", "v1")
+            .with_sha256("ED66023DBB380761E442C2D919DE25FE8557B642D297EFB8F16F574D2437FFD4");
         assert_eq!(
-            PreparedWaveform::from_csv(&file, SourceQuantity::Voltage, b"time_s,value_v\n0,1\n"),
-            Err(EvaluationError::DigestVerificationUnsupported)
+            PreparedWaveform::from_csv(&file, SourceQuantity::Voltage, b"time_s,value_v\n0,1\n")
+                .unwrap()
+                .sample(0.0),
+            Ok(1.0)
+        );
+        assert_eq!(
+            PreparedWaveform::from_csv(&file, SourceQuantity::Voltage, b"time_s,value_v\n0,2\n"),
+            Err(EvaluationError::DigestMismatch)
         );
     }
 }
