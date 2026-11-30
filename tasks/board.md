@@ -5,8 +5,8 @@ Generated from `tasks.json`. 77 tasks.
 ## Summary
 
 - ✅ done: 22
-- ⬜ todo: 54
-- 🟦 in_progress: 1
+- 🟦 in_progress: 5
+- ⬜ todo: 50
 
 ## By phase
 
@@ -36,7 +36,7 @@ Generated from `tasks.json`. 77 tasks.
 
 ### Phase 2 — Schematic capture
 
-- ⬜ todo **T-201** Schematic editor canvas — _schematic_ `P0` (deps: T-101, T-110)
+- 🟦 in_progress **T-201** Schematic editor canvas — _schematic_ `P0` (deps: T-101, T-110)
 - ⬜ todo **T-202** Symbol library + custom symbols — _schematic_ `P0` (deps: T-201, T-115)
 - ⬜ todo **T-203** Wiring + net labels + buses + junctions — _schematic_ `P0` (deps: T-201, T-112)
 - ⬜ todo **T-204** Hierarchical sheets + reuse — _schematic_ `P1` (deps: T-203, T-116)
@@ -47,7 +47,7 @@ Generated from `tasks.json`. 77 tasks.
 ### Phase 3 — Real-time simulation & realism
 
 - ✅ done **T-301** MNA linear solver + sparse + LU — _core-sim_ `P0` (deps: T-112)
-- ⬜ todo **T-302** Nonlinear Newton-Raphson + device models — _core-sim_ `P0` (deps: T-301)
+- 🟦 in_progress **T-302** Nonlinear Newton-Raphson + device models — _core-sim_ `P0` (deps: T-301)
 - ⬜ todo **T-303** Adaptive transient + event detection + stiff — _core-sim_ `P0` (deps: T-302)
 - ⬜ todo **T-304** AC analysis + sweep + Bode — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-305** DC op + sweep + sensitivity — _core-sim_ `P1` (deps: T-302)
@@ -68,9 +68,9 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-450** Component library structure — _library_ `P0` (deps: T-110, T-115)
 - ⬜ todo **T-451** Full analog catalog — _library_ `P0` (deps: T-450, T-302)
 - ⬜ todo **T-452** Full digital/logic catalog — _library_ `P1` (deps: T-450, T-309)
-- ⬜ todo **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
+- 🟦 in_progress **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-454** Sensors + actuators — _library_ `P1` (deps: T-450, T-307)
-- ⬜ todo **T-455** Connectors + switches + relays + protection — _library_ `P1` (deps: T-450)
+- 🟦 in_progress **T-455** Connectors + switches + relays + protection — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-456** Meters + virtual instruments catalog — _library_ `P1` (deps: T-450, T-311)
 - ⬜ todo **T-457** Vendor model import — _library_ `P1` (deps: T-450, T-312)
 

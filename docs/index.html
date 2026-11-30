@@ -18,8 +18,8 @@
         <strong>Early preview.</strong>
         This hub describes what is implemented in this tree. CLI subcommands, MCP
         transport/tools, nonlinear/transient/AC simulation, MCU backends and 3D
-        export are <strong>planned, not shipped</strong>. Nothing here requires a
-        network connection, a build step, or JavaScript.
+        export are <strong>planned, not shipped</strong>. The project documents
+        open as rendered Markdown on GitHub.
       </p>
     </div>
   </header>
@@ -48,17 +48,17 @@
       </p>
       <div class="grid">
         <div class="card">
-          <h3><a href="GETTING-STARTED.md">Getting started</a></h3>
+          <h3><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/GETTING-STARTED.md">Getting started</a></h3>
           <p>A walkthrough that runs the divider example, explains the netlist and
              the DC math, and shows the optional Rust and ngspice checks.</p>
         </div>
         <div class="card">
-          <h3><a href="../examples/README.md">Examples</a></h3>
+          <h3><a href="https://github.com/vhPedroGitHub/neocicu/tree/main/examples">Examples</a></h3>
           <p>Checked-in circuits with reproducible, dependency-free verification
              &mdash; no GUI or simulator required.</p>
         </div>
         <div class="card">
-          <h3><a href="TESTING.md">Verification</a></h3>
+          <h3><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/TESTING.md">Verification</a></h3>
           <p>Fixture methodology, seeded solver properties and the optional,
              independently derived ngspice contrast.</p>
         </div>
@@ -137,7 +137,7 @@
               <th scope="row">Transient / AC / nonlinear / mixed-signal</th>
               <td><span class="badge planned">Planned</span></td>
               <td>Only linear DC is solved. See
-                  <a href="SIMULATION.md">SIMULATION.md</a> for the design.</td>
+                  <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/SIMULATION.md">SIMULATION.md</a> for the design.</td>
             </tr>
             <tr>
               <th scope="row">Schematic editor, MCU and 3D export</th>
@@ -163,7 +163,7 @@ cargo run -p neocicu-app</code></pre>
       <p>
         The first command ends with
         <code>PASS: example matches the independently derived reference.</code>
-        Full explanations are in <a href="GETTING-STARTED.md">Getting started</a>.
+        Full explanations are in <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/GETTING-STARTED.md">Getting started</a>.
       </p>
     </section>
 
@@ -171,14 +171,14 @@ cargo run -p neocicu-app</code></pre>
       <h2 id="examples-heading">Examples</h2>
       <ul class="links">
         <li>
-          <a href="../examples/voltage-divider/README.md">Voltage divider (DC)</a>
+          <a href="https://github.com/vhPedroGitHub/neocicu/tree/main/examples/voltage-divider">Voltage divider (DC)</a>
           &mdash; netlist <code>divider.cir</code>, analytic verifier
           <code>verify.py</code>, optional ngspice cross-check.
         </li>
         <li>
-          <a href="../tests/fixtures/rc/rc.cir">RC transient fixture</a>
+          <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/tests/fixtures/rc/rc.cir">RC transient fixture</a>
           &mdash; analytic ramp response, CSV samples and the optional real
-          ngspice contrast in <a href="TESTING.md">TESTING.md</a>.
+          ngspice contrast in <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/TESTING.md">TESTING.md</a>.
         </li>
       </ul>
       <p>
@@ -191,19 +191,19 @@ cargo run -p neocicu-app</code></pre>
 
     <section id="reference" aria-labelledby="reference-heading">
       <h2 id="reference-heading">Reference</h2>
-      <p>Local Markdown documents (open them directly, no server needed):</p>
+      <p>Project documents, rendered on GitHub:</p>
       <ul class="links">
-        <li><a href="GETTING-STARTED.md">Getting started / tutorial</a></li>
-        <li><a href="ARCHITECTURE.md">Architecture and crate map</a></li>
-        <li><a href="SIMULATION.md">Implemented linear DC and simulation design</a></li>
-        <li><a href="PERSISTENCE.md">Persistence format and workspaces</a></li>
-        <li><a href="LIBRARIES.md">Library import and resolution</a></li>
-        <li><a href="OBSERVABILITY.md">Observability</a></li>
-        <li><a href="TESTING.md">Testing and fixture methodology</a></li>
-        <li><a href="MCP.md">MCP design (planned interface)</a></li>
-        <li><a href="MICROCONTROLLERS.md">Microcontrollers (design target)</a></li>
-        <li><a href="GIT-FLOW.md">Git flow</a>, <a href="RELEASING.md">Releasing</a></li>
-        <li><a href="../README.md">Project README</a>, <a href="../PLAN.md">Master plan</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/GETTING-STARTED.md">Getting started / tutorial</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/ARCHITECTURE.md">Architecture and crate map</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/SIMULATION.md">Implemented linear DC and simulation design</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/PERSISTENCE.md">Persistence format and workspaces</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/LIBRARIES.md">Library import and resolution</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/OBSERVABILITY.md">Observability</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/TESTING.md">Testing and fixture methodology</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/MCP.md">MCP design (planned interface)</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/MICROCONTROLLERS.md">Microcontrollers (design target)</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/GIT-FLOW.md">Git flow</a>, <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/docs/RELEASING.md">Releasing</a></li>
+        <li><a href="https://github.com/vhPedroGitHub/neocicu/blob/main/README.md">Project README</a>, <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/PLAN.md">Master plan</a></li>
       </ul>
       <details>
         <summary>Reading planned-feature docs without being misled</summary>
@@ -219,17 +219,14 @@ cargo run -p neocicu-app</code></pre>
     <section id="limits" aria-labelledby="limits-heading">
       <h2 id="limits-heading">Limits and publishing</h2>
       <p>
-        This hub is a <strong>local static entry point</strong>: open
-        <code>docs/index.html</code> in a browser, or serve the repository with
-        <code>python3 -m http.server</code> and visit <code>/docs/</code>. It uses
-        one local stylesheet, no JavaScript, no fonts or scripts from the
-        network, and no build step.
+        This is the project documentation portal, published at <code>/docs/</code>
+        alongside the product landing page. It uses one local stylesheet and
+        does not load third-party scripts or fonts.
       </p>
       <p>
-        Publishing this hub to GitHub Pages is <strong>not done</strong> by this
-        work: the live Pages workflow currently deploys only
-        <code>landing/</code>. No video or recording is included. The browser
-        GUI, MCP tools, 3D and MCU workflows are not available to demonstrate.
+        The browser GUI, MCP tools, 3D and MCU workflows are not available to
+        demonstrate yet. See the status table and roadmap before relying on a
+        planned feature.
       </p>
     </section>
   </main>
@@ -238,8 +235,9 @@ cargo run -p neocicu-app</code></pre>
     <div class="wrap">
       <p>
         Neocicu docs hub &mdash; static and offline-first. See
-        <a href="../AGENTS.md">AGENTS.md</a> for contributor rules and the
-        task board under <code>tasks/</code> for progress. MIT licensed.
+        <a href="https://github.com/vhPedroGitHub/neocicu/blob/main/AGENTS.md">contributor guide</a>
+        and <a href="https://github.com/vhPedroGitHub/neocicu/tree/main/tasks">task board</a>
+        for project progress. MIT licensed.
       </p>
     </div>
   </footer>

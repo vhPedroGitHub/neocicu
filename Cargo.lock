@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "eframe",
  "egui_dock",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1751,11 +1751,11 @@ dependencies = [
 
 [[package]]
 name = "neocicu-d3"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "neocicu-mcp-server"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "neocicu-model",
  "neocicu-observability",
@@ -1766,11 +1766,11 @@ dependencies = [
 
 [[package]]
 name = "neocicu-mcu"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "neocicu-model"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-observability"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1787,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-persistence"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "neocicu-model",
  "serde",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-schematic"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "neocicu-model",
  "serde",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "neocicu-sim-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "neocicu-model",
  "serde_json",
