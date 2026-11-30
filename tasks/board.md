@@ -4,9 +4,9 @@ Generated from `tasks.json`. 77 tasks.
 
 ## Summary
 
-- ✅ done: 21
-- 🟦 in_progress: 1
-- ⬜ todo: 55
+- ✅ done: 22
+- 🟦 in_progress: 5
+- ⬜ todo: 50
 
 ## By phase
 
@@ -20,7 +20,7 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-006** GitHub Pages deploy for landing — _ci_ `P1` (deps: T-005)
 - ✅ done **T-007** Public repo + README + CONTRIBUTING + CoC + SECURITY — _docs_ `P0` (deps: T-001)
 - ✅ done **T-008** rustfmt + clippy config + MSRV — _ci_ `P1` (deps: T-001)
-- 🟦 in_progress **T-009** Testing infrastructure — _qa_ `P1` (deps: T-001)
+- ✅ done **T-009** Testing infrastructure — _qa_ `P1` (deps: T-001)
 - ✅ done **T-010** Observability + versioning + semver — _ci_ `P2` (deps: T-001)
 
 ### Phase 1 — Core model & persistence
@@ -36,7 +36,7 @@ Generated from `tasks.json`. 77 tasks.
 
 ### Phase 2 — Schematic capture
 
-- ⬜ todo **T-201** Schematic editor canvas — _schematic_ `P0` (deps: T-101, T-110)
+- 🟦 in_progress **T-201** Schematic editor canvas — _schematic_ `P0` (deps: T-101, T-110)
 - ⬜ todo **T-202** Symbol library + custom symbols — _schematic_ `P0` (deps: T-201, T-115)
 - ⬜ todo **T-203** Wiring + net labels + buses + junctions — _schematic_ `P0` (deps: T-201, T-112)
 - ⬜ todo **T-204** Hierarchical sheets + reuse — _schematic_ `P1` (deps: T-203, T-116)
@@ -47,14 +47,14 @@ Generated from `tasks.json`. 77 tasks.
 ### Phase 3 — Real-time simulation & realism
 
 - ✅ done **T-301** MNA linear solver + sparse + LU — _core-sim_ `P0` (deps: T-112)
-- ⬜ todo **T-302** Nonlinear Newton-Raphson + device models — _core-sim_ `P0` (deps: T-301)
+- 🟦 in_progress **T-302** Nonlinear Newton-Raphson + device models — _core-sim_ `P0` (deps: T-301)
 - ⬜ todo **T-303** Adaptive transient + event detection + stiff — _core-sim_ `P0` (deps: T-302)
 - ⬜ todo **T-304** AC analysis + sweep + Bode — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-305** DC op + sweep + sensitivity — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-306** Noise + Monte-Carlo + tolerance + worst-case — _core-sim_ `P1` (deps: T-302, T-304)
 - ⬜ todo **T-307** Temperature + thermal coupling + drift + aging — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-308** Parasitics + ESR/ESL + PCB extract + EMI — _core-sim_ `P1` (deps: T-301, T-112)
-- ⬜ todo **T-309** Digital event-driven + timing + X/Z — _core-sim_ `P0` (deps: T-301)
+- 🟦 in_progress **T-309** Digital event-driven + timing + X/Z — _core-sim_ `P0` (deps: T-301)
 - ⬜ todo **T-310** Mixed-signal co-sim + real-time — _core-sim_ `P0` (deps: T-303, T-309)
 - ⬜ todo **T-311** Virtual meters + scopes + analyzers — _gui_ `P0` (deps: T-310, T-101)
 - ⬜ todo **T-312** SPICE compatibility — _core-sim_ `P1` (deps: T-301, T-302)
@@ -68,9 +68,9 @@ Generated from `tasks.json`. 77 tasks.
 - ✅ done **T-450** Component library structure — _library_ `P0` (deps: T-110, T-115)
 - ⬜ todo **T-451** Full analog catalog — _library_ `P0` (deps: T-450, T-302)
 - ⬜ todo **T-452** Full digital/logic catalog — _library_ `P1` (deps: T-450, T-309)
-- ⬜ todo **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
+- 🟦 in_progress **T-453** Sources + signals + stimuli — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-454** Sensors + actuators — _library_ `P1` (deps: T-450, T-307)
-- ⬜ todo **T-455** Connectors + switches + relays + protection — _library_ `P1` (deps: T-450)
+- 🟦 in_progress **T-455** Connectors + switches + relays + protection — _library_ `P1` (deps: T-450)
 - ⬜ todo **T-456** Meters + virtual instruments catalog — _library_ `P1` (deps: T-450, T-311)
 - ⬜ todo **T-457** Vendor model import — _library_ `P1` (deps: T-450, T-312)
 

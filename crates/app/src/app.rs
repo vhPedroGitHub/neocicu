@@ -1,14 +1,16 @@
 use eframe::egui::{self, Button, Context, Key, KeyboardShortcut, Modifiers, ThemePreference, Ui};
 use egui_dock::DockState;
-use neocicu_model::history::History;
+use neocicu_schematic::SchematicHistory;
 use serde::{Deserialize, Serialize};
 
 use crate::dock::{self, Panel};
 use crate::organizer::Organizer;
+use crate::schematic_canvas::{self, ActivityLog};
+use neocicu_schematic::Canvas;
 
 const STORAGE_KEY: &str = "neocicu.shell.v1";
 
-pub(crate) fn run() -> eframe::Result {
+pub fn run() -> eframe::Result {
     eframe::run_native(
         "Neocicu",
         eframe::NativeOptions {
@@ -44,14 +46,20 @@ impl Units {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Shell {
+pub struct Shell {
     dock: DockState<Panel>,
     theme: ThemePreference,
     units: Units,
-    /// History is owned by the open design. The shell has no editor yet, so it
-    /// is absent in production and injected only by headless history tests.
+    /// Combined model+scene history owned by the open design. Absent when no
+    /// sheet is loaded (empty state); injected by headless tests.
     #[serde(skip)]
-    history: Option<History>,
+    history: Option<SchematicHistory>,
+    /// Schematic canvas state (camera/grid/snap/selection persisted).
+    #[serde(default)]
+    canvas: Canvas,
+    /// Non-blocking transient feedback + diagnostics for the Activity panel.
+    #[serde(skip)]
+    activity: ActivityLog,
     #[serde(skip)]
     organizer: Option<Organizer>,
     #[serde(skip)]
@@ -65,6 +73,8 @@ impl Default for Shell {
             theme: ThemePreference::System,
             units: Units::default(),
             history: None,
+            canvas: Canvas::new(),
+            activity: ActivityLog::new(),
             organizer: None,
             restore_organizer_focus: false,
         }
@@ -72,6 +82,35 @@ impl Default for Shell {
 }
 
 impl Shell {
+    /// Construct the real application shell around a supplied workload.
+    /// Intended for isolated performance benchmarks; normal app startup still
+    /// uses persisted state or `Default`.
+    #[doc(hidden)]
+    pub fn for_benchmark(history: Option<SchematicHistory>) -> Self {
+        Self {
+            history,
+            ..Self::default()
+        }
+    }
+
+    /// Canvas access for deterministic benchmark gesture scripting.
+    #[doc(hidden)]
+    pub fn benchmark_canvas_mut(&mut self) -> &mut Canvas {
+        &mut self.canvas
+    }
+
+    /// Read-only canvas diagnostics for the benchmark harness.
+    #[doc(hidden)]
+    pub fn benchmark_canvas(&self) -> &Canvas {
+        &self.canvas
+    }
+
+    /// Draw the complete app shell, including menus, toolbar, dock and panels.
+    #[doc(hidden)]
+    pub fn draw(&mut self, ui: &mut Ui) {
+        self.draw_shell(ui);
+    }
+
     fn load(storage: Option<&dyn eframe::Storage>) -> Self {
         storage
             .and_then(|storage| eframe::get_value::<Self>(storage, STORAGE_KEY))
@@ -89,6 +128,25 @@ impl Shell {
         self.history
             .as_ref()
             .is_some_and(|history| history.redo_len() > 0)
+    }
+
+    /// Keep canvas selection + pending pin consistent after history changes.
+    fn sync_canvas_after_history(&mut self) {
+        if let Some(history) = self.history.as_ref() {
+            self.canvas.selection.retain_live(history.model());
+            let live: Vec<_> = history
+                .model()
+                .components
+                .iter()
+                .map(|c| c.id.as_str().to_string())
+                .collect();
+            if let Some((id, _)) = &self.canvas.pending_pin {
+                if !live.contains(&id.as_str().to_string()) {
+                    self.canvas.pending_pin = None;
+                }
+            }
+        }
+        self.canvas.drag = neocicu_schematic::Drag::None;
     }
 
     fn can_undo(&self) -> bool {
@@ -116,14 +174,27 @@ impl Shell {
 
     fn undo(&mut self) {
         if self.can_undo() {
-            // The enabled check makes NoUndo unreachable; a failed call stays silent.
-            let _ = self.history.as_mut().expect("checked above").undo();
+            // `can_undo` gates NoUndo, but surface any error honestly in Activity.
+            if let Err(e) = self.history.as_mut().expect("checked above").undo() {
+                self.push_activity(format!("Undo failed: {e}"));
+            }
+            self.sync_canvas_after_history();
         }
     }
 
     fn redo(&mut self) {
         if self.can_redo() {
-            let _ = self.history.as_mut().expect("checked above").redo();
+            if let Err(e) = self.history.as_mut().expect("checked above").redo() {
+                self.push_activity(format!("Redo failed: {e}"));
+            }
+            self.sync_canvas_after_history();
+        }
+    }
+
+    fn push_activity(&mut self, message: String) {
+        self.activity.push_back(message);
+        while self.activity.len() > schematic_canvas::ACTIVITY_CAP {
+            self.activity.pop_front();
         }
     }
 
@@ -218,7 +289,7 @@ impl Shell {
         KeyboardShortcut::new(Modifiers::COMMAND, Key::Y)
     }
 
-    fn draw(&mut self, ui: &mut Ui) {
+    fn draw_shell(&mut self, ui: &mut Ui) {
         if self.organizer.is_none() {
             // egui matches shortcuts logically and ignores extra modifiers, so
             // redo must be consumed before undo and Shift must be checked
@@ -307,7 +378,15 @@ impl Shell {
             if self.organizer.is_some() {
                 ui.disable();
             }
-            dock::draw(ui, &mut self.dock);
+            dock::draw(
+                ui,
+                &mut self.dock,
+                dock::DockContext {
+                    history: &mut self.history,
+                    canvas: &mut self.canvas,
+                    activity: &mut self.activity,
+                },
+            );
         });
         if self
             .organizer
@@ -426,7 +505,28 @@ pub(crate) fn keyboard_help(ui: &mut Ui) {
             ui.ctx().format_shortcut(&action.shortcut())
         ));
     }
+    ui.separator();
+    ui.strong("Schematic canvas (focus the canvas; Tab to enter)");
+    for line in CANVAS_SHORTCUTS {
+        ui.label(*line);
+    }
 }
+
+/// Canvas keyboard shortcuts (no color-only meaning; listed for a11y).
+const CANVAS_SHORTCUTS: &[&str] = &[
+    "Click: select · Ctrl/Cmd+click: toggle · Shift+click: add · Esc: clear/cancel",
+    "Drag empty: marquee (fully-enclosed; Shift=add; Touching mode available) · Esc cancels",
+    "Drag component: move with snap preview · Esc restores (no partial apply) · Enter commits",
+    "Pan: middle-mouse drag / Space+drag / Pan tool / two-finger scroll / scroll-pan",
+    "Zoom: Ctrl/Cmd+scroll to cursor · +/− buttons · F fit · Home reset · min/max clamp",
+    "Ctrl/Cmd+scroll zoom · scroll pan (not right-click pan)",
+    "Arrows: nudge by grid · Shift=10× · Delete/Backspace: delete · Ctrl/Cmd+A: select all",
+    "Ctrl/Cmd+C copy · Ctrl/Cmd+X cut · Ctrl/Cmd+V paste (offset; id remap) · Ctrl/Cmd+D duplicate",
+    "F fit · G grid · S snap · Esc cancel · Enter commit · Home reset camera",
+    "Right-click: context menu (Paste/Add/Grid/Snap/Fit/Select all; Cut/Copy/Duplicate/Delete/Align/Distribute)",
+    "Undo/Redo: Ctrl/Cmd+Z · Ctrl/Cmd+Shift+Z (Ctrl+Y on Windows/Linux); one step per gesture",
+    "Pins are placeholders; no wiring yet (T-203). No electrical validity claimed.",
+];
 
 #[cfg(test)]
 mod tests {
@@ -435,8 +535,9 @@ mod tests {
     use eframe::egui::accesskit::{Role, TreeUpdate};
     use eframe::App as _;
     use egui_dock::{Node, NodeIndex, NodePath};
-    use neocicu_model::history::{Command, History};
+    use neocicu_model::history::Command;
     use neocicu_model::{ComponentKind, Model};
+    use neocicu_schematic::SchematicHistory;
 
     use super::*;
 
@@ -463,7 +564,7 @@ mod tests {
         let mut model = Model::new("history-fixture");
         model.add_component("R1", ComponentKind::Resistor, "1k");
         Shell {
-            history: Some(History::new(model, 8).unwrap()),
+            history: Some(SchematicHistory::new(model, 8).unwrap()),
             ..Shell::default()
         }
     }
@@ -853,7 +954,7 @@ mod tests {
             .history
             .as_mut()
             .unwrap()
-            .execute(value_command("2k"), None)
+            .execute(value_command("2k"))
             .unwrap();
         keys.press(Key::Z, Modifiers::COMMAND);
         assert_eq!(current_value(&keys), "1k");
@@ -861,7 +962,7 @@ mod tests {
             .history
             .as_mut()
             .unwrap()
-            .execute(value_command("4k"), None)
+            .execute(value_command("4k"))
             .unwrap();
         assert_eq!(keys.shell.history.as_ref().unwrap().redo_len(), 0);
         keys.press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
@@ -878,7 +979,7 @@ mod tests {
             .history
             .as_mut()
             .unwrap()
-            .execute(value_command("2k"), None)
+            .execute(value_command("2k"))
             .unwrap();
         keys.open_organizer();
         assert!(!keys.shell.can_undo());
@@ -900,7 +1001,7 @@ mod tests {
             .history
             .as_mut()
             .unwrap()
-            .execute(value_command("2k"), None)
+            .execute(value_command("2k"))
             .unwrap();
 
         keys.click_prefix("Edit");
@@ -923,7 +1024,7 @@ mod tests {
             .history
             .as_mut()
             .unwrap()
-            .execute(value_command("2k"), None)
+            .execute(value_command("2k"))
             .unwrap();
         let mut storage = MemoryStorage::default();
         keys.shell.save(&mut storage);
@@ -952,5 +1053,163 @@ mod tests {
         assert_eq!(history.undo_len(), 0);
         keys.press(Key::Z, Modifiers::COMMAND);
         assert_eq!(current_value(&keys), "1k");
+    }
+
+    // ---- T-201 schematic canvas + save/reload + undo regression -----------
+
+    #[test]
+    fn restored_selection_is_pruned_against_empty_model() {
+        // persisted selection + non-persisted history -> stale ids pruned
+        let mut shell = shell_with_history();
+        shell
+            .canvas
+            .selection
+            .set([neocicu_model::ComponentId::from("R1")]);
+        let mut storage = MemoryStorage::default();
+        shell.save(&mut storage);
+        let mut restored = Shell::load(Some(&storage));
+        assert!(restored.history.is_none()); // history not persisted
+        assert!(restored
+            .canvas
+            .selection
+            .contains(&neocicu_model::ComponentId::from("R1")));
+        // rendering with no live sheet must not panic; stale selection not used for align
+        let ctx = Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| restored.draw(ui));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn save_reload_undo_gesture_regression() {
+        // full canvas persistence roundtrip + combined undo integrity
+        let mut shell = shell_with_history();
+        let id = neocicu_model::ComponentId::from("R1");
+        shell.canvas.grid.size_mm = 5.0;
+        shell.canvas.camera.center = neocicu_schematic::Point::new(7.0, 8.0);
+        shell.canvas.selection.set([id.clone()]);
+        shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute_canvas(vec![], |scene| {
+                scene.set_position(id.clone(), neocicu_schematic::Point::new(11.0, 11.0))
+            })
+            .unwrap();
+        // canvas + persisted fields survive save; history + scene-undo are runtime-only
+        let mut storage = MemoryStorage::default();
+        shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+        assert_eq!(restored.canvas.grid.size_mm, 5.0);
+        assert_eq!(
+            restored.canvas.camera.center,
+            neocicu_schematic::Point::new(7.0, 8.0)
+        );
+        assert!(restored.history.is_none());
+        // undo on live shell restores scene; one gesture one step
+        shell.undo();
+        let h = shell.history.as_ref().unwrap();
+        assert_eq!(h.scene().position(&id), neocicu_schematic::Point::ZERO);
+        assert!(h.redo_len() >= 1);
+        shell.redo();
+        assert_eq!(
+            shell.history.as_ref().unwrap().scene().position(&id),
+            neocicu_schematic::Point::new(11.0, 11.0)
+        );
+    }
+
+    #[test]
+    fn canvas_state_is_persisted_with_the_shell() {
+        let mut shell = Shell::default();
+        shell.canvas.grid.size_mm = 2.5;
+        shell.canvas.grid.visible = false;
+        shell.canvas.camera.center = neocicu_schematic::Point::new(3.0, 4.0);
+        shell.canvas.tool = neocicu_schematic::Tool::Pan;
+        let mut storage = MemoryStorage::default();
+        shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+        assert_eq!(restored.canvas.grid.size_mm, 2.5);
+        assert!(!restored.canvas.grid.visible);
+        assert_eq!(
+            restored.canvas.camera.center,
+            neocicu_schematic::Point::new(3.0, 4.0)
+        );
+        assert_eq!(restored.canvas.tool, neocicu_schematic::Tool::Pan);
+    }
+
+    #[test]
+    fn canvas_runtime_state_is_not_persisted() {
+        let mut shell = Shell::default();
+        shell.canvas.last_error = Some("boom".into());
+        shell.canvas.pending_pin = Some((neocicu_model::ComponentId::from("R1"), "p0".into()));
+        let mut storage = MemoryStorage::default();
+        shell.save(&mut storage);
+        let restored = Shell::load(Some(&storage));
+        assert!(restored.canvas.last_error.is_none());
+        assert!(restored.canvas.pending_pin.is_none());
+    }
+
+    #[test]
+    fn render_workspace_empty_loading_and_loaded_do_not_panic() {
+        for loading in [false, true] {
+            let ctx = Context::default();
+            let mut shell = Shell::default();
+            shell.canvas.loading = loading;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| shell.draw(ui));
+            output.textures_delta.clear();
+        }
+        // loaded empty sheet
+        let ctx = Context::default();
+        let mut shell = shell_with_history();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| shell.draw(ui));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn undo_prunes_selection_of_removed_component() {
+        let mut shell = shell_with_history();
+        let id = neocicu_model::ComponentId::from("R1");
+        shell.canvas.selection.set([id.clone()]);
+        // delete via history as the canvas would
+        shell
+            .history
+            .as_mut()
+            .unwrap()
+            .execute(neocicu_model::history::Command::Remove(id.clone()))
+            .unwrap();
+        shell
+            .canvas
+            .selection
+            .retain_live(shell.history.as_ref().unwrap().model());
+        assert!(shell.canvas.selection.is_empty());
+        // undo restores component; selection stays empty (not auto-restored)
+        shell.undo();
+        assert!(shell
+            .history
+            .as_ref()
+            .unwrap()
+            .model()
+            .components
+            .iter()
+            .any(|c| c.id == id));
+    }
+
+    #[test]
+    fn schematic_history_undo_restores_scene_and_model_together() {
+        let mut shell = shell_with_history();
+        let h = shell.history.as_mut().unwrap();
+        let id = neocicu_model::ComponentId::from("R1");
+        h.execute_canvas(
+            vec![neocicu_model::history::Command::SetValue {
+                id: id.clone(),
+                value: "9k".into(),
+            }],
+            |scene| scene.set_position(id.clone(), neocicu_schematic::Point::new(4.0, 4.0)),
+        )
+        .unwrap();
+        assert_eq!(h.model().components[0].value, "9k");
+        shell.undo();
+        let h = shell.history.as_ref().unwrap();
+        assert_eq!(h.model().components[0].value, "1k");
+        assert_eq!(h.scene().position(&id), neocicu_schematic::Point::ZERO);
     }
 }

@@ -61,3 +61,119 @@ version label, applies project/global shadowing, and fails as a whole if any
 present reference is missing or ambiguous. Documentation is stored as inert
 text in `Asset::Documentation` and selected with `Selection::documentation`.
 No document path is opened or fetched by the library layer.
+
+## Sources, signals and stimuli
+
+`neocicu_model::source` adds an optional `Bundle::source` descriptor for source
+and stimulus catalog entries. `SourceSpec` records the electrical quantity
+(`voltage` or `current`), an application role (`independent`, `rail`, `battery`,
+`solar`, or `other`), a stable terminal order (`pn` or `np`), and a waveform.
+The default terminal convention is `pn`. Roles and categories are browsing
+metadata; battery and solar/PV roles do not imply battery chemistry, an
+irradiance model, or other electrical behavior. `ComponentLibrary::sources`
+and `ComponentLibrary::search_sources` use the same deterministic id ordering
+and token/category rules as ordinary bundle search. Waveform kind, quantity,
+role, distribution, and file provenance are part of the searchable metadata.
+
+Polarity defines which terminal receives each logical pin: `pn` maps the
+positive terminal to pin `p` and negative to pin `n`; `np` maps positive to
+`n` and negative to `p`. Thus voltage is always
+`V(positive) - V(negative)`, and positive current flows from positive to
+negative (p→n for `pn`, n→p for `np`). Changing `pn` to `np` swaps the physical
+pin-to-positive/negative mapping; it does not change the waveform descriptor
+or reinterpret its signed levels.
+
+The optional `Bundle::source` field is wire-compatible: old serialized bundles
+without it deserialize as `None`, and `None` is omitted when serializing. This
+is a pre-1.0 Rust API, however; external exhaustive `Bundle` struct literals
+and destructuring patterns must be updated to account for the new field.
+
+Supported waveform descriptors are:
+
+- `dc`: one constant `level`, in volts or amperes.
+- `ac`: sinusoidal phasor with nonnegative `amplitude`, `frequency_hz`, and
+  `phase_rad`.
+- `sine`: time-domain sine with `amplitude`, `frequency_hz`, `phase_rad`, and
+  signed `offset`; amplitude is nonnegative.
+- `pulse`: `initial`/`pulsed` levels plus `delay_s`, `rise_s`, `fall_s`,
+  `width_s`, and `period_s`. Field names carry the time unit.
+- `pwl`: ordered `points` with `time_s` and `value`; equal consecutive times
+  are allowed to describe a step.
+- `noise`: a `distribution` (`uniform`, `gaussian`, or `other`), `amplitude`,
+  and a `seed` for reproducible consumers.
+- `file_driven`: a `FileSourceRef` naming a waveform file asset.
+
+`FileSourceRef` stores a stable file name, optional catalog namespace, format
+label, exact release label, and an optional SHA-256 digest. It names provenance
+only: this layer does not open, parse, interpolate, or execute file contents.
+The persistence catalog in this release has no waveform-file `AssetKind`, so
+resolving that reference is not implemented. `Catalog::resolve_bundle` does not
+attempt to resolve `Bundle::source`.
+
+Validation is structural: values must be finite, pulse timing and noise
+amplitude and AC/sine amplitudes and frequencies must not be negative, pulse
+width and period must be positive, PWL times must be non-decreasing, and
+required provenance fields must be non-empty. Zero AC/sine frequency is
+permitted and means a zero-frequency descriptor; consumers decide its
+interpretation. Zero amplitude is permitted. Levels, offsets, and PWL samples
+may be signed. Units are volts or amperes according to quantity, seconds for
+time, hertz for frequency, and radians for phase.
+No numeric defaults or datasheet values are supplied. These descriptors do not
+evaluate a waveform, generate samples, define a simulator model, or assert that
+a source has been simulated. Unknown waveform kinds are retained as serde
+fallbacks and rejected by validation rather than silently interpreted.
+
+## Connectors, switches, relays and protection descriptors
+
+A bundle may carry an optional `neocicu_model::library::DeviceDescriptor`
+(`Bundle::device`). It declares structural metadata for connectors, switches,
+buttons, relays, fuses, TVS diodes, MOVs, ESD suppressors and breakers:
+
+The optional `device` field has a serde default: older bundle JSON without it
+deserializes with `None`, and `None` is omitted when serialized. `Bundle::source`
+has the same compatibility behavior. This is a pre-1.0 Rust API, not a promise
+of source compatibility: external exhaustive `Bundle` struct literals and
+destructuring patterns must account for both optional fields, and code that
+assumes the old fixed length of `Category::ALL` must be updated when the known
+taxonomy grows.
+
+- `DeviceClass`: `connector`, `switch`, `button`, `relay`, `fuse`, `tvs`, `mov`,
+  `esd`, `breaker`, or the forward-compatible `other`.
+- `Directionality`: `not_applicable`, `unidirectional` or `bidirectional`.
+  Only TVS, MOV and ESD entries carry a declared orientation. The value says
+  how a part is intended to be placed; it is **not** an I-V curve or a
+  simulated conduction direction.
+- `NormalState`: `not_applicable`, `normally_open` or `normally_closed`.
+  Switches, buttons and relays declare their unactuated contact form; fuses
+  and breakers declare their intact conducting path as `normally_closed`.
+  It is a static contact description, not a switch event model.
+- `protection`: an optional `ProtectionFunction`, either `overcurrent`
+  (fuse, breaker) or `transient_suppression` (TVS, MOV, ESD). This is a
+  functional label for browsing, not a trip threshold, clamp voltage, energy
+  rating or waveform.
+
+`DeviceClass::category()` maps connectors to `Category::Connector`, switches
+and buttons to `Category::Switch`, relays to `Category::Relay`, and all five
+protection families to `Category::Protection`. `ComponentLibrary::in_class`
+lists bundles declaring a given class in stable id order, and the descriptor
+terms are included in `Bundle::matches`, so searches such as
+`transient_suppression` or `bidirectional` are deterministic. `validate()`
+checks structural consistency: a class must declare the expected protection
+intent (or none for non-protection classes), only shunt suppression families
+may declare orientation, only contact-bearing families may declare a normal
+state, and the bundle category must agree with the class. Unknown serde names
+read as `other` and are accepted without semantic checks so newer catalogues
+remain readable.
+
+Unknown enum names use explicit `Other`/`other` serde fallbacks. Validation
+accepts those fallback values without assigning meaning to them; unknown device
+classes skip class-specific checks, while a known class still rejects known,
+contradictory values. This favors forward-readable catalog data over silently
+reinterpreting a future value or rejecting the entire catalog.
+
+The persistence catalog is unchanged: `Catalog::resolve_bundle` still resolves
+only symbol, footprint, 3D, SPICE and documentation references at the bundle's
+exact version. A descriptor is not an asset and adds no SPICE models. This
+layer stores no numeric ratings, datasheet curves or simulation results, and
+it does not claim that a protection device has been simulated. Simulation of
+fuse opening, breaker tripping or transient clamping is outside this task.

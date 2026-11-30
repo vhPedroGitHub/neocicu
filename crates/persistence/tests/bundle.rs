@@ -1,4 +1,7 @@
-use neocicu_model::library::{Bundle, Category, ComponentLibrary, DocumentationRef, SearchQuery};
+use neocicu_model::library::{
+    Bundle, Category, ComponentLibrary, DeviceDescriptor, Directionality, DocumentationRef,
+    SearchQuery,
+};
 use neocicu_model::{FootprintRef, ModelKind, ModelRef, Resource3DRef, SymbolRef};
 use neocicu_persistence::library::{
     Asset, AssetKind, Catalog, Error, NamedAsset, Scope, Selection,
@@ -127,6 +130,51 @@ fn documentation_selection_uses_the_exact_release() {
     assert!(matches!(
         catalog.resolve(Selection::documentation(&reference, Some("v2"))),
         Err(Error::Missing(_))
+    ));
+}
+
+#[test]
+fn protection_bundle_resolves_at_its_pinned_release_without_inventing_spice_data() {
+    let mut catalog = Catalog::default();
+    for version in ["p1", "p2"] {
+        catalog
+            .register(
+                Scope::Global,
+                "fixture",
+                version,
+                [
+                    NamedAsset {
+                        name: "TVS".into(),
+                        asset: Asset::KicadSymbol(format!("(symbol TVS {version})")),
+                    },
+                    NamedAsset {
+                        name: "SMB".into(),
+                        asset: Asset::KicadFootprint(format!("(footprint SMB {version})")),
+                    },
+                ],
+            )
+            .unwrap();
+    }
+
+    let mut bundle = Bundle::new("P_TVS", "TVS diode", Category::Protection, "p1")
+        .with_symbol(SymbolRef::new("TVS").with_library("fixture"))
+        .with_footprint(FootprintRef::new("SMB").with_library("fixture"))
+        .with_device(DeviceDescriptor::tvs(Directionality::Bidirectional));
+    let resolved = catalog.resolve_bundle(&bundle).unwrap();
+    let symbol = resolved.symbol.unwrap();
+    assert_eq!(symbol.version, "p1");
+    assert!(matches!(
+        symbol.asset,
+        Asset::KicadSymbol(text) if text.contains("p1") && !text.contains("p2")
+    ));
+    assert_eq!(resolved.footprint.unwrap().version, "p1");
+    assert!(resolved.spice.is_empty());
+
+    // A structurally inconsistent descriptor is rejected before any lookup.
+    bundle.device.as_mut().unwrap().directionality = Directionality::NotApplicable;
+    assert!(matches!(
+        catalog.resolve_bundle(&bundle),
+        Err(Error::InvalidBundle(_))
     ));
 }
 

@@ -56,6 +56,15 @@ jobs:
             v0.0.0 "$name" "${{ matrix.target }}" "${{ matrix.os }}" \
             "target/${{ matrix.target }}/release" dist
           ls -la dist
+      # Linux unsigned .deb (T-801). Reuses scripts/package-deb.sh.
+      - name: Package .deb (Linux amd64, unsigned)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/test-package-deb-fail-closed.sh
+          bash scripts/package-deb.sh v0.0.0 "target/${{ matrix.target }}/release" dist
+          ls -la dist/*.deb
       - name: Checksums + integrity (non-publishing verify)
         shell: bash
         run: |
@@ -70,7 +79,43 @@ jobs:
             expected+=("neocicu-${tag}-${name}.zip")
             bash scripts/verify-zip.sh "${artifacts[1]}"
           fi
+          if [ "$name" = "linux-x86_64" ]; then
+            deb="dist/neocicu_${tag#v}_amd64.deb"
+            test -s "$deb"
+            artifacts+=("$deb")
+            expected+=("neocicu_${tag#v}_amd64.deb")
+          fi
           bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
           bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
           bash scripts/assert-checksum-file-set.sh dist "SHA256SUMS-${name}.txt" "${expected[@]}"
           test -s "dist/SHA256SUMS-${name}.txt"
+      # Read-only package metadata, integrity, extraction + CLI smoke.
+      - name: .deb metadata, integrity, extraction + CLI smoke
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="${{ matrix.name }}"
+          tag="v0.0.0"
+          deb="$PWD/dist/neocicu_${tag#v}_amd64.deb"
+          test -s "$deb"
+          echo "=== dpkg-deb --info ==="; dpkg-deb --info "$deb"
+          echo "=== Depends ==="; dpkg-deb --field "$deb" Depends
+          echo "=== contents ==="; dpkg-deb --contents "$deb"
+          # NO maintainer scripts.
+          if dpkg-deb --ctrl-tarfile "$deb" | tar -tf - | grep -E '(^|/)(preinst|postinst|prerm|postrm|conffiles|triggers)(\.|$)'; then
+            echo "error: maintainer scripts present" >&2; exit 1
+          fi
+          # package fields sanity
+          [ "$(dpkg-deb --field "$deb" Package)" = "neocicu" ]
+          [ "$(dpkg-deb --field "$deb" Version)" = "${tag#v}" ]
+          [ "$(dpkg-deb --field "$deb" Architecture)" = "amd64" ]
+          # extraction smoke
+          tmp="$RUNNER_TEMP/deb-extract"; rm -rf "$tmp"; mkdir -p "$tmp"
+          dpkg-deb -x "$deb" "$tmp"
+          test -x "$tmp/usr/bin/neocicu"
+          test -x "$tmp/usr/bin/neocicu-cli"
+          test -x "$tmp/usr/bin/neocicu-mcp"
+          test -s "$tmp/usr/share/doc/neocicu/LICENSE"
+          "$tmp/usr/bin/neocicu-cli" --version || "$tmp/usr/bin/neocicu-cli" --help | head -1
+          # No apt install/remove, system changes, or GUI/display test.
