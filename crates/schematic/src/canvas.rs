@@ -23,6 +23,8 @@ pub enum Tool {
     Marquee,
     /// Pan with primary drag; no selection changes.
     Pan,
+    /// Click two pins to connect them with an orthogonal wire.
+    Wire,
 }
 
 impl Tool {
@@ -32,6 +34,7 @@ impl Tool {
             Self::Select => "Select",
             Self::Marquee => "Marquee",
             Self::Pan => "Pan",
+            Self::Wire => "Wire",
         }
     }
 }
@@ -109,6 +112,21 @@ pub struct Canvas {
     /// Non-blocking error message for inline canvas + Activity. Runtime-only.
     #[serde(skip, default)]
     pub last_error: Option<String>,
+    /// Runtime search text for the symbol chooser.
+    #[serde(skip, default)]
+    pub symbol_search: String,
+    /// User-created symbols stored with the canvas workspace state.
+    #[serde(default)]
+    pub custom_symbols: Vec<crate::symbol::SymbolDefinition>,
+    /// Draft fields for the compact custom-symbol editor.
+    #[serde(skip, default)]
+    pub symbol_draft_name: String,
+    #[serde(skip, default)]
+    pub net_label_draft: String,
+    #[serde(skip, default)]
+    pub net_label_global: bool,
+    #[serde(skip, default)]
+    pub net_label_ground: bool,
     /// Cached spatial index for culling/hit-test; rebuilt on scene change.
     /// Runtime-only, not persisted.
     #[serde(skip, default)]

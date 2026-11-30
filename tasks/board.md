@@ -6,7 +6,8 @@ Generated from `tasks.json`. 77 tasks.
 
 - ✅ done: 22
 - 🟦 in_progress: 5
-- ⬜ todo: 50
+- ⬜ todo: 43
+- 🟨 in_review: 7
 
 ## By phase
 
@@ -38,7 +39,7 @@ Generated from `tasks.json`. 77 tasks.
 
 - 🟦 in_progress **T-201** Schematic editor canvas — _schematic_ `P0` (deps: T-101, T-110)
 - ⬜ todo **T-202** Symbol library + custom symbols — _schematic_ `P0` (deps: T-201, T-115)
-- ⬜ todo **T-203** Wiring + net labels + buses + junctions — _schematic_ `P0` (deps: T-201, T-112)
+- 🟨 in_review **T-203** Wiring + net labels + buses + junctions — _schematic_ `P0` (deps: T-201, T-112)
 - ⬜ todo **T-204** Hierarchical sheets + reuse — _schematic_ `P1` (deps: T-203, T-116)
 - ⬜ todo **T-205** ERC engine — _schematic_ `P1` (deps: T-203, T-112)
 - ⬜ todo **T-206** Annotations + fields + BOM — _schematic_ `P1` (deps: T-201, T-110)
@@ -53,7 +54,7 @@ Generated from `tasks.json`. 77 tasks.
 - ⬜ todo **T-305** DC op + sweep + sensitivity — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-306** Noise + Monte-Carlo + tolerance + worst-case — _core-sim_ `P1` (deps: T-302, T-304)
 - ⬜ todo **T-307** Temperature + thermal coupling + drift + aging — _core-sim_ `P1` (deps: T-302)
-- ⬜ todo **T-308** Parasitics + ESR/ESL + PCB extract + EMI — _core-sim_ `P1` (deps: T-301, T-112)
+- 🟨 in_review **T-308** Parasitics + ESR/ESL + PCB extract + EMI — _core-sim_ `P1` (deps: T-301, T-112)
 - 🟦 in_progress **T-309** Digital event-driven + timing + X/Z — _core-sim_ `P0` (deps: T-301)
 - ⬜ todo **T-310** Mixed-signal co-sim + real-time — _core-sim_ `P0` (deps: T-303, T-309)
 - ⬜ todo **T-311** Virtual meters + scopes + analyzers — _gui_ `P0` (deps: T-310, T-101)
@@ -61,7 +62,7 @@ Generated from `tasks.json`. 77 tasks.
 - ⬜ todo **T-313** Real-time UI + live probing + interactive editing — _gui_ `P0` (deps: T-310, T-311)
 - ⬜ todo **T-314** Real-world effects framework — _core-sim_ `P1` (deps: T-306, T-307, T-308)
 - ⬜ todo **T-315** Testbench + assertions + regression — _qa_ `P1` (deps: T-310)
-- ⬜ todo **T-316** GPU-accelerated simulation — _core-sim_ `P2` (deps: T-301, T-101)
+- 🟨 in_review **T-316** GPU-accelerated simulation — _core-sim_ `P2` (deps: T-301, T-101)
 
 ### Phase 4 — Component library & meters
 
@@ -76,7 +77,7 @@ Generated from `tasks.json`. 77 tasks.
 
 ### Phase 5 — 3D design
 
-- ⬜ todo **T-501** 3D view + rendering — _d3_ `P1` (deps: T-101, T-450)
+- 🟨 in_review **T-501** 3D view + rendering — _d3_ `P1` (deps: T-101, T-450)
 - ⬜ todo **T-502** PCB layout integration — _d3_ `P1` (deps: T-112, T-501)
 - ⬜ todo **T-503** Parametric mechanical + enclosures — _d3_ `P1` (deps: T-501)
 - ⬜ todo **T-504** 3D export + 3D printing — _d3_ `P1` (deps: T-503)
@@ -105,12 +106,12 @@ Generated from `tasks.json`. 77 tasks.
 
 ### Phase 8 — Polish & release
 
-- ⬜ todo **T-801** Cross-platform packaging — _release_ `P0` (deps: T-004, T-101)
+- 🟨 in_review **T-801** Cross-platform packaging — _release_ `P0` (deps: T-004, T-101)
 - ⬜ todo **T-802** Code signing + notarization — _release_ `P1` (deps: T-801)
 - ⬜ todo **T-803** Auto-update — _release_ `P1` (deps: T-801)
 - ⬜ todo **T-804** Landing downloads wired + versioning — _landing_ `P1` (deps: T-005, T-801)
-- ⬜ todo **T-810** i18n + accessibility + theming — _gui_ `P2` (deps: T-101)
+- 🟨 in_review **T-810** i18n + accessibility + theming — _gui_ `P2` (deps: T-101)
 - ✅ done **T-811** Security review + supply chain — _security_ `P1` (deps: T-002)
 - ✅ done **T-812** Docs site + examples + tutorials — _docs_ `P1` (deps: T-007)
-- ⬜ todo **T-813** Opt-in telemetry + crash reports — _gui_ `P2` (deps: T-811)
+- 🟨 in_review **T-813** Opt-in telemetry + crash reports — _gui_ `P2` (deps: T-811)
 

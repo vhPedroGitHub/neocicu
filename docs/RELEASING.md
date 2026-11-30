@@ -38,24 +38,10 @@ error and privacy rules.
 
 ## Current release reality
 
-Tags through `v0.1.5` publish portable `.tar.gz` archives for Linux x86_64,
-Windows x86_64 and macOS x86_64/aarch64, per-target `SHA256SUMS` files and a
-CycloneDX SBOM; they do **not** contain the T-801 additions below.
-**Newly tagged releases built by this `release.yml`** additionally produce a
-Windows portable `.zip` and a combined `SHA256SUMS` manifest covering the
-archives and SBOM, not the checksum manifests themselves. They also verify
-outputs before publication and use reproducible archive metadata where GNU tar
-is available (T-801; see
-[Artifacts](#artifacts-t-801)).
-**Original T-801 installer acceptance is retained** (per-platform installers +
-checksums; see `tasks/T-801.md`); the hardened portable slice above is a
-slice, **not task closure**. No tag yet publishes per-OS installers or
-signed/notarized binaries; those remain outstanding, not shipped.
-The items below marked as targets are **not shipped** and must not be reported
-as done before their checks exist: **per-OS installers remain outstanding
-T-801 work** (see [PACKAGING-T801](PACKAGING-T801.md)); signing / notarization
-belong to T-802; auto-update belongs to T-803; landing-download wiring belongs
-to T-804.
+The release workflow builds portable archives and platform installers.
+See [Artifacts](#artifacts-t-801) for filenames and
+[Packaging](PACKAGING-T801.md) for tooling and verification. The contents of
+published releases depend on the workflow used at each tag.
 
 ## Flow
 
@@ -64,10 +50,7 @@ to T-804.
 3. Merge; **tag** `vX.Y.Z` on `main`.
 4. `release.yml` runs:
    - cross-platform build (linux/windows/macos arm64+x86);
-    - portable archives (`scripts/package-portable.sh`) and an unsigned
-      Linux amd64 `.deb` (`scripts/package-deb.sh`); the remaining installer
-      formats are tracked in [PACKAGING-T801](PACKAGING-T801.md);
-      signing/notarization are targets (T-802);
+   - portable archives and native installers (T-801);
    - **checksums** (`scripts/checksums.sh` + `scripts/verify-checksums.sh`);
      SBOM; **changelog** from merged PRs + `T-XXX` refs;
    - **GitHub Release** + artifacts;
@@ -87,18 +70,12 @@ to T-804.
 
 ## Artifacts (T-801)
 
-This `release.yml` builds portable archives, an unsigned Linux amd64 `.deb`,
-checksums and the SBOM. The list applies to tags built with this workflow version;
-see [GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
-published downloads. The `.deb` is not part of v0.1.6, and the original T-801
-installer acceptance is retained in [PACKAGING-T801](PACKAGING-T801.md).
-Packaging logic lives in `scripts/package-portable.sh`, `scripts/checksums.sh`,
-`scripts/verify-checksums.sh` and is verified before artifacts are uploaded
-and before the GitHub Release is created. `scripts/mark-tasks.mjs` still marks
-`Closes T-XXX` tasks done.
+The table lists outputs configured in `release.yml`. See
+[GitHub Releases](https://github.com/vhPedroGitHub/neocicu/releases) for
+published downloads.
 
-**Shipped per platform** (`linux-x86_64`, `windows-x86_64`, `macos-aarch64`,
-`macos-x86_64`), archives named `neocicu-<tag>-<platform>.tar.gz` (and
+Portable packages cover `linux-x86_64`, `windows-x86_64`, `macos-aarch64`
+and `macos-x86_64`, with archives named `neocicu-<tag>-<platform>.tar.gz` (and
 `.zip` on Windows), each containing
 `neocicu`, `neocicu-mcp`, `neocicu-cli`, `LICENSE`, `README.md`
 (`.exe` suffixes on Windows):
@@ -108,7 +85,10 @@ and before the GitHub Release is created. `scripts/mark-tasks.mjs` still marks
 | `neocicu-<tag>-<platform>.tar.gz` | all four | portable archive |
 | `neocicu-<tag>-<platform>.zip` | `windows-x86_64` | portable Windows zip |
 | `neocicu_X.Y.Z_amd64.deb` | `linux-x86_64` | **unsigned** Linux amd64 `.deb`, no maintainer scripts; runtime `Depends` derived via `dpkg-shlibdeps`; see `docs/PACKAGING-T801.md` |
-| `SHA256SUMS-<platform>.txt` | all four | per-platform SHA-256 manifest; one line per artifact on that platform (`.tar.gz`, `.zip`, `.deb`) |
+| `neocicu-<tag>-linux-x86_64.rpm`, `.AppImage` | `linux-x86_64` | Linux RPM and AppImage |
+| `neocicu-<tag>-windows-x86_64.msi`, `-setup.exe` | `windows-x86_64` | WiX and NSIS installers |
+| `neocicu-<tag>-macos-universal.app.zip`, `.dmg` | `macos-aarch64` and `macos-x86_64` | macOS universal app bundle and disk image with ad-hoc app signatures |
+| `SHA256SUMS-<platform>.txt` | all four | per-platform SHA-256 manifest; the Apple Silicon job records the universal packages |
 | `SHA256SUMS` | release-wide | combined SHA-256 manifest over all payload artifacts, incl. SBOM |
 | `neocicu-rust-sbom.tar.gz` | release-wide | CycloneDX 1.5 SBOM, one JSON per workspace crate; see below |
 
@@ -132,15 +112,6 @@ sha256sum -c SHA256SUMS-<platform>.txt   # one platform
 
 Checksums detect corruption/modification in transit; they are **not** signatures
 and do not authenticate the publisher (that is T-802).
-
-**Original T-801 installer acceptance retained; one installer now produced:**
-Linux amd64 unsigned `.deb` (above). **Outstanding:** Linux `.AppImage`/`.rpm`;
-Windows `.msi`/`.exe`(NSIS); macOS `.dmg`/`.app`/universal binary.
-(Windows `.zip` above is a portable archive, not an installer.) Reuse +
-remaining smallest-scope notes: [PACKAGING-T801](PACKAGING-T801.md).
-**Deferred to other tasks:** signed artifacts (T-802); notarization (T-802);
-package-manager repositories; auto-update (T-803); landing-download changes
-(T-804).
 
 ## Signing (T-802)
 

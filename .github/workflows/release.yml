@@ -26,7 +26,7 @@ jobs:
           - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
           - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - name: Validate release tag
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.name == 'macos-aarch64' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build binaries
         shell: bash
@@ -72,24 +72,62 @@ jobs:
           bash scripts/package-deb.sh "$GITHUB_REF_NAME" \
             "target/${{ matrix.target }}/release" dist
           ls -la dist/*.deb
-      # SHA-256 checksums for every artifact produced on this platform, then
-      # verify the manifest we just wrote. See scripts/checksums.sh.
+      - name: Install RPM packaging tool
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: Install pinned NSIS
+        if: matrix.name == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Could not install NSIS 3.11" }
+      - name: Build Intel binaries for universal app
+        if: matrix.name == 'macos-aarch64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target x86_64-apple-darwin \
+            -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+      - name: Package and verify native installers
+        if: matrix.name != 'macos-x86_64'
+        shell: bash
+        env:
+          PACKAGE_TAG: ${{ github.ref_name }}
+          PACKAGE_PLATFORM: ${{ matrix.name }}
+          PACKAGE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$PACKAGE_PLATFORM" = "macos-aarch64" ]; then
+            args+=(--intel-bin-dir target/x86_64-apple-darwin/release)
+          fi
+          python scripts/packaging/installers.py "$PACKAGE_PLATFORM" "$PACKAGE_TAG" \
+            "target/$PACKAGE_TARGET/release" dist "${args[@]}"
       - name: Checksums
         shell: bash
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
           name="${{ matrix.name }}"
-          artifacts=("dist/neocicu-${tag}-${name}.tar.gz")
+          tag="$GITHUB_REF_NAME"
+          source scripts/packaging/artifact-names.sh
+          package_artifact_names "$tag" "$name"
+          artifacts=()
+          for payload in "${package_names[@]}"; do
+            artifacts+=("dist/$payload")
+          done
+          tar -tzf "${artifacts[0]}" >/dev/null
           if [ "$name" = "windows-x86_64" ]; then
-            artifacts+=("dist/neocicu-${tag}-${name}.zip")
+            bash scripts/verify-zip.sh "dist/neocicu-${tag}-${name}.zip"
           fi
-          if [ "$name" = "linux-x86_64" ]; then
-            artifacts+=("dist/neocicu_${tag#v}_amd64.deb")
+          if [ "$name" = "macos-aarch64" ]; then
+            bash scripts/verify-zip.sh "dist/neocicu-${tag}-macos-universal.app.zip"
           fi
-          bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
-          bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
-          test -s "dist/SHA256SUMS-${name}.txt"
+          manifest="SHA256SUMS-${name}.txt"
+          bash scripts/checksums.sh "dist/$manifest" "${artifacts[@]}"
+          bash scripts/verify-checksums.sh dist "$manifest"
+          bash scripts/assert-checksum-file-set.sh dist "$manifest" "${package_names[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: neocicu-${{ matrix.name }}
@@ -97,6 +135,11 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.msi
+            dist/*-setup.exe
+            dist/*.dmg
             dist/SHA256SUMS-*.txt
           if-no-files-found: error
 
@@ -138,49 +181,33 @@ jobs:
 
           payloads=("release-assets/neocicu-rust-sbom.tar.gz")
 
+          source scripts/packaging/artifact-names.sh
           for platform in linux-x86_64 windows-x86_64 macos-aarch64 macos-x86_64; do
-            archive="neocicu-${GITHUB_REF_NAME}-${platform}.tar.gz"
             checksum="SHA256SUMS-${platform}.txt"
             dir="artifacts/neocicu-${platform}"
-            test -s "$dir/$archive"
-            test -s "$dir/$checksum"
-            tar -tzf "$dir/$archive" >/dev/null
-            # Archive payload expected exactly on this platform.
-            expected=("$archive")
-            zip="neocicu-${GITHUB_REF_NAME}-${platform}.zip"
-            if [ "$platform" = "windows-x86_64" ]; then
-              test -s "$dir/$zip"
-              # Validate ZIP integrity, not just existence.
-              bash scripts/verify-zip.sh "$dir/$zip"
-              expected+=("$zip")
-            fi
-            deb="neocicu_${GITHUB_REF_NAME#v}_amd64.deb"
-            if [ "$platform" = "linux-x86_64" ]; then
-              test -s "$dir/$deb"
-              # .deb package integrity (dpkg-deb on disposable ubuntu runner).
-              dpkg-deb --info "$dir/$deb" >/dev/null
-              rm -rf "$RUNNER_TEMP/deb-smoke"; mkdir -p "$RUNNER_TEMP/deb-smoke"
-              dpkg-deb -x "$dir/$deb" "$RUNNER_TEMP/deb-smoke"
-              test -x "$RUNNER_TEMP/deb-smoke/usr/bin/neocicu-cli"
-              rm -rf "$RUNNER_TEMP/deb-smoke"
-              expected+=("$deb")
-            fi
-            # Require the downloaded per-platform manifest to list EXACTLY the
-            # expected file set (no missing/extra) BEFORE regenerating checksums.
-            bash scripts/assert-checksum-file-set.sh "$dir" "$checksum" "${expected[@]}"
-            # Re-verify hashes against the downloaded artifacts.
+            package_artifact_names "$GITHUB_REF_NAME" "$platform"
+            bash scripts/assert-checksum-file-set.sh "$dir" "$checksum" "${package_names[@]}"
             bash scripts/verify-checksums.sh "$dir" "$checksum"
-            cp "$dir/$archive" release-assets/
-            payloads+=("release-assets/$archive")
-            cp "$dir/$checksum" release-assets/
+            tar -tzf "$dir/${package_names[0]}" >/dev/null
             if [ "$platform" = "windows-x86_64" ]; then
-              cp "$dir/$zip" release-assets/
-              payloads+=("release-assets/$zip")
+              bash scripts/verify-zip.sh "$dir/neocicu-${GITHUB_REF_NAME}-${platform}.zip"
+            fi
+            if [ "$platform" = "macos-aarch64" ]; then
+              bash scripts/verify-zip.sh "$dir/neocicu-${GITHUB_REF_NAME}-macos-universal.app.zip"
             fi
             if [ "$platform" = "linux-x86_64" ]; then
-              cp "$dir/$deb" release-assets/
-              payloads+=("release-assets/$deb")
+              deb="neocicu_${GITHUB_REF_NAME#v}_amd64.deb"
+              dpkg-deb --info "$dir/$deb" >/dev/null
+              deb_smoke=$(mktemp -d "$RUNNER_TEMP/neocicu-deb.XXXXXXXX")
+              dpkg-deb -x "$dir/$deb" "$deb_smoke"
+              test -x "$deb_smoke/usr/bin/neocicu-cli"
+              rm -rf "$deb_smoke"
             fi
+            cp "$dir/$checksum" release-assets/
+            for payload in "${package_names[@]}"; do
+              cp "$dir/$payload" release-assets/
+              payloads+=("release-assets/$payload")
+            done
           done
 
           bash scripts/checksums.sh release-assets/SHA256SUMS "${payloads[@]}"
@@ -216,7 +243,4 @@ jobs:
           commit-message: "chore(tasks): mark tasks done for ${{ github.ref_name }}"
           add-paths: tasks/
 
-  # NOTE: no signing/notarization (T-802) or auto-update (T-803); no per-OS
-  # installers (.deb/.rpm/AppImage, .msi/.exe, .dmg/.app, universal macOS).
-  # Portable archives + Windows .zip + SHA-256 checksums + SBOM only (T-801).
-  # Landing downloads wiring is T-804 and not touched here.
+  # Developer ID signing, notarization and auto-update are tracked separately.

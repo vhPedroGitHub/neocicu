@@ -13,6 +13,7 @@ use crate::geom::Point;
 use crate::ids::{existing_ids, existing_references, fresh_id};
 use crate::scene::{Placement, Scene};
 use crate::snap::Grid;
+use crate::symbol::SymbolDefinition;
 
 /// Paste offset in world mm when pasting at cursor isn't requested.
 pub const DEFAULT_PASTE_OFFSET_MM: f32 = 2.0;
@@ -24,6 +25,9 @@ pub struct Clipboard {
     pub components: Vec<Component>,
     /// Original placement per component id.
     pub placements: BTreeMap<ComponentId, Placement>,
+    /// Geometry definitions for captured placed symbols, if any.
+    #[serde(default)]
+    pub symbols: BTreeMap<ComponentId, SymbolDefinition>,
     /// Anchor (selection bounds min) for relative offset on paste.
     pub anchor: Point,
 }
@@ -33,6 +37,7 @@ pub struct Clipboard {
 pub struct PastePlan {
     pub commands: Vec<Command>,
     pub scene_inserts: Vec<(ComponentId, Placement)>,
+    pub symbol_inserts: Vec<(ComponentId, SymbolDefinition)>,
     /// original id -> new stable id.
     pub id_remap: BTreeMap<ComponentId, ComponentId>,
     /// new ids in paste order (for selecting after paste).
@@ -45,6 +50,7 @@ impl Clipboard {
     pub fn capture(model: &Model, scene: &Scene, ids: &[ComponentId]) -> Option<Self> {
         let mut components = Vec::new();
         let mut placements = BTreeMap::new();
+        let mut symbols = BTreeMap::new();
         let mut anchor: Option<Point> = None;
         for id in ids {
             if let Some(component) = model.components.iter().find(|c| &c.id == id) {
@@ -57,6 +63,9 @@ impl Clipboard {
                 });
                 components.push(component.clone());
                 placements.insert(id.clone(), placement);
+                if let Some(symbol) = scene.symbol(id) {
+                    symbols.insert(id.clone(), symbol.clone());
+                }
             }
         }
         if components.is_empty() {
@@ -65,6 +74,7 @@ impl Clipboard {
         Some(Self {
             components,
             placements,
+            symbols,
             anchor: anchor.unwrap_or(Point::ZERO),
         })
     }
@@ -113,6 +123,9 @@ impl Clipboard {
             plan.commands.push(Command::Add(Box::new(new_component)));
             plan.scene_inserts
                 .push((new_id.clone(), Placement::at(new_pos)));
+            if let Some(symbol) = self.symbols.get(&component.id) {
+                plan.symbol_inserts.push((new_id.clone(), symbol.clone()));
+            }
             plan.new_ids.push(new_id);
         }
         plan

@@ -18,7 +18,7 @@ pub struct DiodeModel {
     pub saturation_current_amps: f64,
     /// Dimensionless emission coefficient; required and strictly positive.
     pub emission_coefficient: f64,
-    /// Series resistance in ohms. The current slice supports exactly zero.
+    /// Lumped series resistance in ohms; nonnegative.
     pub series_resistance_ohms: f64,
 }
 
@@ -795,8 +795,9 @@ pub enum NonlinearError {
 
 const VT: f64 = 0.025_864_925_786_328_753;
 
-/// Solve using deterministic Newton iteration and diode-junction-aware trial
-/// limiting. Every convergence check evaluates the original physical equations.
+/// Solve using deterministic Newton iteration with junction-aware trial
+/// limiting and bounded residual backtracking. Every convergence check
+/// evaluates the original physical equations.
 pub fn solve(devices: &[Device], options: Options) -> Result<Report, NonlinearError> {
     solve_internal(devices, options, 0.0, 1.0, 0.0, None)
 }
@@ -967,6 +968,65 @@ fn geometric_stage(schedule: ConductanceSchedule, stage: usize) -> f64 {
         .exp()
 }
 
+struct Linearization {
+    jacobian: Vec<Vec<f64>>,
+    residual: Vec<f64>,
+    ground_kcl: f64,
+    residual_limits: Vec<f64>,
+    ground_limit: f64,
+    branch_currents: BTreeMap<ComponentRef, f64>,
+    bjt_terminal_currents: BTreeMap<ComponentRef, BjtTerminalCurrents>,
+    mosfet_terminal_currents: BTreeMap<ComponentRef, MosfetTerminalCurrents>,
+    jfet_terminal_currents: BTreeMap<ComponentRef, JfetTerminalCurrents>,
+}
+
+impl Linearization {
+    fn residual_norm(&self, scale: &Self) -> f64 {
+        self.residual
+            .iter()
+            .zip(&scale.residual_limits)
+            .map(|(residual, limit)| residual.abs() / limit)
+            .fold(self.ground_kcl.abs() / scale.ground_limit, f64::max)
+    }
+}
+
+fn damped_trial(
+    evaluate: impl Fn(&[f64]) -> Result<Linearization, NonlinearError>,
+    initial: &Linearization,
+    x: &[f64],
+    correction: &[f64],
+    mut scale: f64,
+) -> Result<(Vec<f64>, Linearization), NonlinearError> {
+    const MAX_HALVINGS: usize = 8;
+    let initial_norm = initial.residual_norm(initial);
+    let mut first_finite = None;
+    for _ in 0..=MAX_HALVINGS {
+        let trial: Vec<_> = x
+            .iter()
+            .zip(correction)
+            .map(|(&value, &step)| value + scale * step)
+            .collect();
+        match evaluate(&trial) {
+            Ok(linearization) => {
+                // Hold the row weights fixed when comparing trial residuals.
+                if linearization.residual_norm(initial) <= initial_norm {
+                    return Ok((trial, linearization));
+                }
+                if first_finite.is_none() {
+                    first_finite = Some((trial, linearization));
+                }
+            }
+            Err(NonlinearError::NonFinite) => {}
+            Err(error) => return Err(error),
+        }
+        scale *= 0.5;
+    }
+    // A limited Newton step can temporarily increase the merit function
+    // while crossing a device region. Retain the first finite candidate
+    // when the bounded search finds no residual-decreasing step.
+    first_finite.ok_or(NonlinearError::NonFinite)
+}
+
 fn solve_internal(
     devices: &[Device],
     options: Options,
@@ -1029,12 +1089,6 @@ fn solve_internal(
                 }
                 if !model.series_resistance_ohms.is_finite() || model.series_resistance_ohms < 0.0 {
                     return Err(model_error(id, "series_resistance_ohms"));
-                }
-                if model.series_resistance_ohms != 0.0 {
-                    return Err(model_error(
-                        id,
-                        "series_resistance_ohms_unsupported_nonzero",
-                    ));
                 }
             }
             Device::BjtNpn { model, .. } | Device::BjtPnp { model, .. } => {
@@ -1150,17 +1204,10 @@ fn solve_internal(
             x[nodes.len() + index] = initial.branch_currents.get(source).copied().unwrap_or(0.0);
         }
     }
-    let mut last_update_ok = false;
-    let mut last_diagnostics = Diagnostics {
-        iterations: 0,
-        max_kcl_residual_amps: f64::INFINITY,
-        ground_kcl_residual_amps: 0.0,
-        max_voltage_residual_volts: f64::INFINITY,
-        max_voltage_update_volts: 0.0,
-        max_current_update_amps: 0.0,
-    };
-
-    for iteration in 1..=options.max_iterations {
+    let evaluate = |x: &[f64]| {
+        if x.iter().any(|value| !value.is_finite()) {
+            return Err(NonlinearError::NonFinite);
+        }
         let mut jacobian = vec![vec![0.0; dim]; dim];
         let mut residual = vec![0.0; dim];
         let mut ground_kcl = 0.0;
@@ -1204,18 +1251,7 @@ fn solve_internal(
                     add_ground_kcl(&mut ground_kcl, p, m, current);
                 }
                 Device::Diode { model, .. } => {
-                    let voltage = vp - vm;
-                    let thermal = model.emission_coefficient * VT;
-                    let exp_arg = voltage / thermal;
-                    if !exp_arg.is_finite() || exp_arg > f64::MAX.ln() {
-                        return Err(NonlinearError::NonFinite);
-                    }
-                    let exponential = exp_arg.exp();
-                    let current = model.saturation_current_amps * (exponential - 1.0);
-                    let conductance = model.saturation_current_amps * exponential / thermal;
-                    if !current.is_finite() || !conductance.is_finite() {
-                        return Err(NonlinearError::NonFinite);
-                    }
+                    let (current, conductance) = evaluate_diode(model, vp - vm)?;
                     branch_currents.insert(id.clone(), current);
                     stamp_branch(&mut jacobian, &mut residual, pi, mi, current, conductance);
                     add_kcl_scale(
@@ -1438,37 +1474,68 @@ fn solve_internal(
             ground_kcl -= current;
         }
 
-        let max_kcl = residual
+        let residual_limits: Vec<_> = kcl_in
+            .iter()
+            .zip(kcl_out)
+            .map(|(&incoming, outgoing)| options.i_abstol + options.reltol * incoming.max(outgoing))
+            .chain(
+                voltage_scales
+                    .into_iter()
+                    .map(|scale| options.v_abstol + options.reltol * scale),
+            )
+            .collect();
+        let ground_limit = options.i_abstol + options.reltol * ground_in.max(ground_out);
+        if !ground_kcl.is_finite()
+            || !ground_limit.is_finite()
+            || residual.iter().any(|value| !value.is_finite())
+            || residual_limits.iter().any(|limit| !limit.is_finite())
+        {
+            return Err(NonlinearError::NonFinite);
+        }
+        Ok(Linearization {
+            jacobian,
+            residual,
+            ground_kcl,
+            residual_limits,
+            ground_limit,
+            branch_currents,
+            bjt_terminal_currents,
+            mosfet_terminal_currents,
+            jfet_terminal_currents,
+        })
+    };
+    let mut linearization = evaluate(&x)?;
+    let mut last_update_ok = false;
+    let mut last_diagnostics = Diagnostics {
+        iterations: 0,
+        max_kcl_residual_amps: f64::INFINITY,
+        ground_kcl_residual_amps: 0.0,
+        max_voltage_residual_volts: f64::INFINITY,
+        max_voltage_update_volts: 0.0,
+        max_current_update_amps: 0.0,
+    };
+    for iteration in 1..=options.max_iterations {
+        let max_kcl = linearization
+            .residual
             .iter()
             .take(nodes.len())
-            .fold(ground_kcl.abs(), |a, r| a.max(r.abs()));
-        let max_voltage = residual
+            .fold(linearization.ground_kcl.abs(), |a, r| a.max(r.abs()));
+        let max_voltage = linearization
+            .residual
             .iter()
             .skip(nodes.len())
             .fold(0.0_f64, |a, r| a.max(r.abs()));
-        if !max_kcl.is_finite() || !max_voltage.is_finite() {
-            return Err(NonlinearError::NonFinite);
-        }
         last_diagnostics = Diagnostics {
             iterations: iteration,
             max_kcl_residual_amps: max_kcl,
-            ground_kcl_residual_amps: ground_kcl,
+            ground_kcl_residual_amps: linearization.ground_kcl,
             max_voltage_residual_volts: max_voltage,
             ..last_diagnostics
         };
-        let residuals_ok =
-            residual.iter().take(nodes.len()).enumerate().all(|(i, r)| {
-                r.abs() <= options.i_abstol + options.reltol * kcl_in[i].max(kcl_out[i])
-            }) && ground_kcl.abs() <= options.i_abstol + options.reltol * ground_in.max(ground_out)
-                && residual
-                    .iter()
-                    .skip(nodes.len())
-                    .enumerate()
-                    .all(|(i, r)| r.abs() <= options.v_abstol + options.reltol * voltage_scales[i]);
-        if residuals_ok && last_update_ok {
+        if linearization.residual_norm(&linearization) <= 1.0 && last_update_ok {
             // Do not accept a zero-residual initial guess on a floating,
             // rank-deficient network.
-            scaled_gaussian(jacobian.clone(), vec![0.0; dim])?;
+            scaled_gaussian(linearization.jacobian, vec![0.0; dim])?;
             let mut voltages = BTreeMap::new();
             voltages.insert(NetId::Ground, 0.0);
             for (i, net) in nodes.iter().enumerate() {
@@ -1476,22 +1543,21 @@ fn solve_internal(
             }
             return Ok(Report {
                 node_voltages: voltages,
-                branch_currents,
-                bjt_terminal_currents,
-                mosfet_terminal_currents,
-                jfet_terminal_currents,
+                branch_currents: linearization.branch_currents,
+                bjt_terminal_currents: linearization.bjt_terminal_currents,
+                mosfet_terminal_currents: linearization.mosfet_terminal_currents,
+                jfet_terminal_currents: linearization.jfet_terminal_currents,
                 diagnostics: last_diagnostics,
             });
         }
 
-        let rhs = residual.iter().map(|r| -r).collect();
-        let dx = scaled_gaussian(jacobian, rhs)?;
+        let rhs = linearization.residual.iter().map(|r| -r).collect();
+        let dx = scaled_gaussian(std::mem::take(&mut linearization.jacobian), rhs)?;
         if dx.iter().any(|v| !v.is_finite()) {
             return Err(NonlinearError::NonFinite);
         }
 
-        // Limit the actual trial step based on every diode's junction change.
-        // The next iteration recomputes the unmodified physical residual.
+        // Start backtracking at the junction-limited trial step.
         let mut scale: f64 = 1.0;
         for device in &ordered_devices {
             let junction_steps: Vec<f64> = match device {
@@ -1559,10 +1625,9 @@ fn solve_internal(
                 }
             }
         }
-        let previous = x.clone();
-        for (value, step) in x.iter_mut().zip(dx) {
-            *value += scale * step;
-        }
+        let (next_x, next_linearization) = damped_trial(evaluate, &linearization, &x, &dx, scale)?;
+        let previous = std::mem::replace(&mut x, next_x);
+        linearization = next_linearization;
         let mut update_ok = true;
         let mut max_voltage_update: f64 = 0.0;
         let mut max_current_update: f64 = 0.0;
@@ -1696,6 +1761,59 @@ fn add_terminal_kcl_scale(
 /// Ebers–Moll currents into C/B/E and the analytic Jacobian with columns
 /// ordered C/B/E. PNP is evaluated at Veb/Vcb and terminal currents are
 /// inverted, exactly as specified in T-302 Rev2.
+fn evaluate_diode(model: &DiodeModel, voltage: f64) -> Result<(f64, f64), NonlinearError> {
+    let thermal = model.emission_coefficient * VT;
+    let saturation = model.saturation_current_amps;
+    let resistance = model.series_resistance_ohms;
+    if !voltage.is_finite() || thermal == 0.0 {
+        return Err(NonlinearError::NonFinite);
+    }
+    let current_at = |junction: f64| {
+        let exponent = junction / thermal;
+        if exponent <= f64::MAX.ln() {
+            saturation * exponent.exp_m1()
+        } else {
+            (saturation.ln() + exponent).exp() - saturation
+        }
+    };
+    let junction = if resistance == 0.0 || voltage == 0.0 {
+        voltage
+    } else {
+        // Terminal voltage is Vj + Rs * I(Vj), strictly increasing in Vj.
+        // The signed interval between zero and terminal voltage brackets Vj.
+        let mut low = voltage.min(0.0);
+        let mut high = voltage.max(0.0);
+        for _ in 0..96 {
+            let midpoint = low.midpoint(high);
+            if midpoint == low || midpoint == high {
+                break;
+            }
+            if resistance.mul_add(current_at(midpoint), midpoint - voltage) < 0.0 {
+                low = midpoint;
+            } else {
+                high = midpoint;
+            }
+        }
+        low.midpoint(high)
+    };
+    let current = current_at(junction);
+    let slope = (saturation.ln() + junction / thermal - thermal.ln()).exp();
+    let conductance = if resistance == 0.0 {
+        slope
+    } else {
+        (slope.recip() + resistance).recip()
+    };
+    let voltage_error = resistance.mul_add(current, junction - voltage);
+    if !current.is_finite()
+        || !conductance.is_finite()
+        || !voltage_error.is_finite()
+        || voltage_error.abs() > 128.0 * f64::EPSILON * voltage.abs()
+    {
+        return Err(NonlinearError::NonFinite);
+    }
+    Ok((current, conductance))
+}
+
 fn evaluate_bjt(
     model: &EbersMollModel,
     pnp: bool,
@@ -3312,10 +3430,11 @@ mod tests {
         // Vgs=-3 V, Vds=-5 V gives Vgd=+2 V for NJF. The exact Shockley
         // junction current is enormous at nominal Vt and makes this circuit
         // numerically ill-conditioned; retain the pivot safeguard and report it.
-        assert!(matches!(
-            solve_jfet(false, -3.0, -5.0),
-            Err(NonlinearError::Singular { .. })
-        ));
+        let result = solve_jfet(false, -3.0, -5.0);
+        assert!(
+            matches!(result, Err(NonlinearError::NoConvergence { .. })),
+            "unexpected result: {result:?}"
+        );
     }
 
     fn independent_jfet_currents(
@@ -3407,6 +3526,28 @@ mod tests {
             }
             assert!((currents[0] + currents[1] + currents[2]).abs() < 1e-18);
         }
+    }
+
+    #[test]
+    fn residual_backtracking_rejects_an_overshooting_newton_step() {
+        let evaluate = |x: &[f64]| {
+            let voltage = x[0];
+            Ok(Linearization {
+                jacobian: vec![vec![2.0 * voltage]],
+                residual: vec![voltage * voltage - 1.0],
+                ground_kcl: 0.0,
+                residual_limits: vec![1.0],
+                ground_limit: 1.0,
+                branch_currents: BTreeMap::new(),
+                bjt_terminal_currents: BTreeMap::new(),
+                mosfet_terminal_currents: BTreeMap::new(),
+                jfet_terminal_currents: BTreeMap::new(),
+            })
+        };
+        let initial = evaluate(&[0.1]).unwrap();
+        let (accepted, evaluated) = damped_trial(evaluate, &initial, &[0.1], &[4.95], 1.0).unwrap();
+        assert!((accepted[0] - 1.3375).abs() < 1e-12);
+        assert!((evaluated.residual[0] - 0.788_906_25).abs() < 1e-12);
     }
 
     #[test]
@@ -3576,16 +3717,10 @@ mod tests {
     fn asymmetric_cross_coupled_bjt_latch_selects_and_verifies_the_expected_branch() {
         let (devices, c1, c2) = cross_coupled_latch(true);
         let baseline = solve(&devices, tight_options()).unwrap();
-        assert!(baseline.diagnostics.iterations > 60);
         assert!(baseline.node_voltages[&c1] < 1.5);
         assert!(baseline.node_voltages[&c2] > 3.5);
         let mut short = tight_options();
         short.max_iterations = 60;
-        let no_aid = solve(&devices, short).unwrap_err();
-        assert!(matches!(
-            no_aid,
-            NonlinearError::NoConvergence { diagnostics } if diagnostics.iterations == 60
-        ));
         let strategies = [
             AidOptions {
                 gmin: Some(ConductanceSchedule {
@@ -3643,6 +3778,7 @@ mod tests {
                     && attempt.failure.is_none()
                     && attempt.diagnostics.as_ref().is_some_and(|diagnostics| {
                         diagnostics.iterations > 0
+                            && diagnostics.iterations <= short.max_iterations
                             && diagnostics.max_kcl_residual_amps.is_finite()
                             && diagnostics.max_voltage_residual_volts.is_finite()
                     })
@@ -3957,15 +4093,56 @@ mod tests {
         );
         let mut rs = vec![diode("D1", net("a"), NetId::Ground)];
         if let Device::Diode { model, .. } = &mut rs[0] {
-            model.series_resistance_ohms = 1.0;
+            model.series_resistance_ohms = -1.0;
         }
         assert_eq!(
             solve(&rs, Options::default()),
             Err(NonlinearError::InvalidModel {
                 component: id("D1"),
-                field: "series_resistance_ohms_unsupported_nonzero"
+                field: "series_resistance_ohms"
             })
         );
+    }
+
+    #[test]
+    fn diode_series_resistance_preserves_shockley_current_and_terminal_kcl() {
+        let model = DiodeModel {
+            saturation_current_amps: 1e-14,
+            emission_coefficient: 1.0,
+            series_resistance_ohms: 25.0,
+        };
+        for junction_volts in [-0.1, 0.62] {
+            let ratio = junction_volts / VT;
+            let expected_current = model.saturation_current_amps * ratio.exp_m1();
+            let expected_junction_slope = model.saturation_current_amps * ratio.exp() / VT;
+            let voltage = junction_volts + model.series_resistance_ohms * expected_current;
+            let expected_slope = expected_junction_slope
+                / (1.0 + model.series_resistance_ohms * expected_junction_slope);
+            let (current, slope) = evaluate_diode(&model, voltage).unwrap();
+            assert!((current - expected_current).abs() <= expected_current.abs() * 1e-10);
+            assert!((slope - expected_slope).abs() <= expected_slope * 1e-10);
+
+            let terminal = net("biased");
+            let devices = [
+                Device::VoltageSource {
+                    id: id("V1"),
+                    positive: terminal.clone(),
+                    negative: NetId::Ground,
+                    voltage,
+                },
+                Device::Diode {
+                    id: id("D1"),
+                    anode: terminal,
+                    cathode: NetId::Ground,
+                    model,
+                },
+            ];
+            let report = solve(&devices, tight_options()).unwrap();
+            let diode_current = report.branch_currents[&id("D1")];
+            let voltage_source_current = report.branch_currents[&id("V1")];
+            assert!((diode_current - expected_current).abs() <= 1e-12);
+            assert!((diode_current + voltage_source_current).abs() <= 1e-12);
+        }
     }
 
     #[test]

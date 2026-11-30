@@ -104,11 +104,11 @@ Supported waveform descriptors are:
 - `file_driven`: a `FileSourceRef` naming a waveform file asset.
 
 `FileSourceRef` stores a stable file name, optional catalog namespace, format
-label, exact release label, and an optional SHA-256 digest. It names provenance
-only: this layer does not open, parse, interpolate, or execute file contents.
-The persistence catalog in this release has no waveform-file `AssetKind`, so
-resolving that reference is not implemented. `Catalog::resolve_bundle` does not
-attempt to resolve `Bundle::source`.
+label, exact release label, and an optional SHA-256 digest. Register the bytes
+explicitly as `Asset::WaveformCsv`. `Catalog::waveform_bytes` selects a
+waveform at its exact version using the same project-before-global precedence
+as other assets. `Catalog::prepare_waveform` also parses and validates the
+selected bytes. These lookups are separate from `Catalog::resolve_bundle`.
 
 `neocicu_model::source_evaluator::evaluate` prepares deterministic values for
 valid DC, sine, pulse and PWL descriptors at a finite non-negative time in
@@ -123,8 +123,8 @@ must fit within the period; these relationships are validated using
 overflow-safe comparisons. Exact ramp boundaries are inclusive at the start
 and exclusive at the end, while zero-duration ramps are instantaneous edges.
 
-This API only evaluates the ideal source value; it does not drive analog
-transient analysis. AC phasors and noise are not evaluated. File data can be
+The scalar evaluator handles ideal time-domain values. AC phasors are data for
+small-signal analysis. File data can be
 prepared explicitly with `PreparedWaveform::from_csv(&FileSourceRef,
 SourceQuantity, bytes)`: only caller-provided bytes are read, CSV must be UTF-8
 with the exact header `time_s,value_v` for voltage or `time_s,value_a` for
@@ -132,10 +132,17 @@ current, followed by exactly two comma-separated finite numeric columns. Times
 must be non-decreasing; duplicate knots are permitted and the last sample at a
 knot wins. Sampling linearly interpolates between knots and holds endpoint
 values outside the sample range. Input is limited to 1 MiB and 65,536 rows.
-No quoting, comments, implicit path access, or network resolution is supported.
-Because this crate has no SHA-256 verifier, a file reference carrying a digest
-is rejected explicitly rather than used without verification. Catalog lookup
-and the analog transient consumer remain external/pending (T-303).
+The parser accepts plain numeric CSV. Callers supply the bytes without
+implicit path or network access. When the reference includes a SHA-256 digest,
+the parser verifies the exact bytes before interpreting them.
+
+`neocicu_sim_core::transient::sources::solve_with_sources` binds a descriptor
+to each ideal voltage or current source in a linear transient circuit.
+For a file-driven binding, supply the bytes resolved by
+`Catalog::waveform_bytes`. The solver steps on PWL and CSV knots, pulse
+transitions, and seeded noise sample boundaries. Callers choose the noise
+sample interval and bind the circuit terminals in the descriptor's polarity
+order.
 
 Validation is structural: values must be finite, pulse timing and noise
 amplitude and AC/sine amplitudes and frequencies must not be negative, pulse
@@ -145,10 +152,9 @@ permitted and means a zero-frequency descriptor; consumers decide its
 interpretation. Zero amplitude is permitted. Levels, offsets, and PWL samples
 may be signed. Units are volts or amperes according to quantity, seconds for
 time, hertz for frequency, and radians for phase.
-No numeric defaults or datasheet values are supplied. These descriptors do not
-evaluate a waveform, generate samples, define a simulator model, or assert that
-a source has been simulated. Unknown waveform kinds are retained as serde
-fallbacks and rejected by validation rather than silently interpreted.
+Source values are supplied by the descriptor. Battery, rail and solar roles
+classify a source, whose ideal behavior is defined by its waveform. Unknown
+waveform kinds are retained as serde fallbacks and rejected by validation.
 
 ## Connectors, switches, relays and protection descriptors
 
@@ -198,9 +204,18 @@ classes skip class-specific checks, while a known class still rejects known,
 contradictory values. This favors forward-readable catalog data over silently
 reinterpreting a future value or rejecting the entire catalog.
 
-The persistence catalog is unchanged: `Catalog::resolve_bundle` still resolves
-only symbol, footprint, 3D, SPICE and documentation references at the bundle's
-exact version. A descriptor is not an asset and adds no SPICE models. This
-layer stores no numeric ratings, datasheet curves or simulation results, and
-it does not claim that a protection device has been simulated. Simulation of
-fuse opening, breaker tripping or transient clamping is outside this task.
+Catalog descriptors supply the classification. Explicitly parameterized
+behavior is available in `neocicu_model::protection`:
+
+- `Contact` selects the open or closed conductance from the resting state and
+  the caller's actuation signal.
+- `Clamp` gives branch current and differential conductance with independent
+  forward and reverse knees for idealized TVS, MOV and ESD shunts.
+- `Overcurrent` integrates excess squared branch current with exponential
+  cooling. A tripped fuse latches open. A manual breaker can reclose after its
+  thermal load drops below the trip threshold.
+
+Parameters must come from the caller. A circuit integrator supplies the
+terminal order, commits overload state for accepted intervals, and chooses
+event step sizes. The models treat each committed interval as constant-current
+and omit contact bounce, arcing and junction capacitance.

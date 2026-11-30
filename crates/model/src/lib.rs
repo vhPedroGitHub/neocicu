@@ -117,6 +117,7 @@ pub mod library;
 pub mod netlist;
 pub mod parameter;
 pub mod pin;
+pub mod protection;
 pub mod reference;
 pub mod source;
 pub mod source_evaluator;

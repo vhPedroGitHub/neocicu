@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.name == 'macos-aarch64' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build binaries
         shell: bash
@@ -65,30 +65,88 @@ jobs:
           bash scripts/test-package-deb-fail-closed.sh
           bash scripts/package-deb.sh v0.0.0 "target/${{ matrix.target }}/release" dist
           ls -la dist/*.deb
+      - name: Install RPM packaging tool
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      # Linux-only packaging/checksum regression suites (T-801): synthetic,
+      # no-network shell tests for checksums.sh / verify-checksums.sh /
+      # assert-checksum-file-set.sh / verify-zip.sh / package-portable.sh /
+      # package-deb.sh (mock dpkg-*) / artifact-names.sh / installers.py pure
+      # checks / AppRun. Requires coreutils + tar + zip + unzip + python3.
+      # NOT run on windows-latest or macOS (shell semantics + tools differ).
+      - name: Install shell test tools (Linux)
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip unzip python3
+      - name: Packaging/checksum shell regression tests (Linux)
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        env:
+          # my tests import installers.py; don't emit scripts/packaging/__pycache__
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          bash scripts/test-checksums.sh
+          bash scripts/test-packaging.sh
+      - name: Install pinned NSIS
+        if: matrix.name == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Could not install NSIS 3.11" }
+      - name: Check NSIS packager regressions
+        if: matrix.name == 'windows-x86_64'
+        shell: pwsh
+        run: python -m unittest scripts.packaging.test_windows_nsis
+      - name: Build Intel binaries for universal app
+        if: matrix.name == 'macos-aarch64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target x86_64-apple-darwin \
+            -p neocicu-app -p neocicu-mcp-server -p neocicu-cli
+      - name: Package and verify native installers
+        if: matrix.name != 'macos-x86_64'
+        shell: bash
+        env:
+          PACKAGE_TAG: v0.0.0
+          PACKAGE_PLATFORM: ${{ matrix.name }}
+          PACKAGE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$PACKAGE_PLATFORM" = "macos-aarch64" ]; then
+            args+=(--intel-bin-dir target/x86_64-apple-darwin/release)
+          fi
+          python scripts/packaging/installers.py "$PACKAGE_PLATFORM" "$PACKAGE_TAG" \
+            "target/$PACKAGE_TARGET/release" dist "${args[@]}"
       - name: Checksums + integrity (non-publishing verify)
         shell: bash
         run: |
           set -euo pipefail
           name="${{ matrix.name }}"
           tag="v0.0.0"
-          artifacts=("dist/neocicu-${tag}-${name}.tar.gz")
-          expected=("neocicu-${tag}-${name}.tar.gz")
+          source scripts/packaging/artifact-names.sh
+          package_artifact_names "$tag" "$name"
+          artifacts=()
+          for payload in "${package_names[@]}"; do
+            artifacts+=("dist/$payload")
+          done
           tar -tzf "${artifacts[0]}" >/dev/null
           if [ "$name" = "windows-x86_64" ]; then
-            artifacts+=("dist/neocicu-${tag}-${name}.zip")
-            expected+=("neocicu-${tag}-${name}.zip")
-            bash scripts/verify-zip.sh "${artifacts[1]}"
+            bash scripts/verify-zip.sh "dist/neocicu-${tag}-${name}.zip"
           fi
-          if [ "$name" = "linux-x86_64" ]; then
-            deb="dist/neocicu_${tag#v}_amd64.deb"
-            test -s "$deb"
-            artifacts+=("$deb")
-            expected+=("neocicu_${tag#v}_amd64.deb")
+          if [ "$name" = "macos-aarch64" ]; then
+            bash scripts/verify-zip.sh "dist/neocicu-${tag}-macos-universal.app.zip"
           fi
-          bash scripts/checksums.sh "dist/SHA256SUMS-${name}.txt" "${artifacts[@]}"
-          bash scripts/verify-checksums.sh dist "SHA256SUMS-${name}.txt"
-          bash scripts/assert-checksum-file-set.sh dist "SHA256SUMS-${name}.txt" "${expected[@]}"
-          test -s "dist/SHA256SUMS-${name}.txt"
+          manifest="SHA256SUMS-${name}.txt"
+          bash scripts/checksums.sh "dist/$manifest" "${artifacts[@]}"
+          bash scripts/verify-checksums.sh dist "$manifest"
+          bash scripts/assert-checksum-file-set.sh dist "$manifest" "${package_names[@]}"
       # Read-only package metadata, integrity, extraction + CLI smoke.
       - name: .deb metadata, integrity, extraction + CLI smoke
         if: matrix.os == 'ubuntu-latest'

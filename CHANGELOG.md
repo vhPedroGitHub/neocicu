@@ -27,6 +27,12 @@ All notable changes. **Keep a Changelog**. Semver. Tasks referenced as `T-XXX`.
 
 ## [Unreleased]
 
+### Added
+- Deterministic four-state digital simulation with inertial gate delays,
+  setup and hold diagnostics, and voltage/logic boundary conversion (T-309).
+- Linear transient sources driven by catalog waveform descriptors, seeded
+  sampled noise, and versioned CSV assets with SHA-256 pin verification (T-453).
+
 ## [0.1.6] - 2026-11-29
 
 ### Added

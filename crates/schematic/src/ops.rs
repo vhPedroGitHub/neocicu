@@ -11,6 +11,8 @@ use crate::history::{CanvasHistoryError, SchematicHistory};
 use crate::ids::{next_reference_for, unique_component_id};
 use crate::layout::default_pins;
 use crate::snap::Grid;
+use crate::symbol::SymbolDefinition;
+use crate::wiring::{NetLabel, WireNode, WirePath};
 
 /// Reference-letter prefix per kind for freshly placed components.
 #[must_use]
@@ -64,6 +66,166 @@ pub fn place_component(
         scene.set_position(id.clone(), position);
     })?;
     Ok(id)
+}
+
+/// Place a component from a library definition, preserving the symbol's stable
+/// pin identifiers and external symbol reference in the model.
+pub fn place_symbol(
+    history: &mut SchematicHistory,
+    symbol: &SymbolDefinition,
+    at: Point,
+    value: &str,
+    grid: Grid,
+) -> Result<ComponentId, CanvasHistoryError> {
+    symbol.validate().map_err(|error| {
+        CanvasHistoryError::Model(neocicu_model::history::HistoryError::InvalidModel(
+            neocicu_model::ValidationError::InvalidField {
+                field: "symbol".into(),
+                reason: format!("invalid symbol definition: {error:?}"),
+            },
+        ))
+    })?;
+    let model = history.model().clone();
+    let reference = next_reference_for(
+        &model
+            .components
+            .iter()
+            .map(|c| c.reference.clone())
+            .collect(),
+        reference_letter(symbol.kind),
+    );
+    let id = unique_component_id(&model, &reference);
+    let component = Component::new(reference, symbol.kind, value)
+        .with_id(id.clone())
+        .with_pins(symbol.pins.iter().map(|pin| pin.pin.clone()).collect())
+        .with_symbol(neocicu_model::SymbolRef::new(&symbol.id));
+    let position = grid.snap_point(at);
+    history.execute_canvas(vec![Command::Add(Box::new(component))], |scene| {
+        scene.set_position(id.clone(), position);
+        scene.set_symbol(id.clone(), symbol.clone());
+    })?;
+    Ok(id)
+}
+
+/// Replace the geometry snapshot on every placed instance referencing `symbol`.
+pub fn update_symbol_instances(
+    history: &mut SchematicHistory,
+    symbol: &SymbolDefinition,
+) -> Result<usize, CanvasHistoryError> {
+    symbol.validate().map_err(|error| {
+        CanvasHistoryError::Model(neocicu_model::history::HistoryError::InvalidModel(
+            neocicu_model::ValidationError::InvalidField {
+                field: "symbol".into(),
+                reason: format!("invalid symbol definition: {error:?}"),
+            },
+        ))
+    })?;
+    let ids: Vec<_> = history
+        .model()
+        .components
+        .iter()
+        .filter(|component| {
+            component
+                .symbol
+                .as_ref()
+                .is_some_and(|reference| reference.name == symbol.id)
+        })
+        .map(|component| component.id.clone())
+        .collect();
+    let count = ids.len();
+    if count > 0 {
+        history.execute_canvas(vec![], |scene| {
+            for id in &ids {
+                scene.set_symbol(id.clone(), symbol.clone());
+            }
+        })?;
+    }
+    Ok(count)
+}
+
+/// Add one validated electrical path as a single undoable scene operation.
+pub fn add_wire(history: &mut SchematicHistory, wire: WirePath) -> Result<(), String> {
+    let mut wiring = history.scene().wiring.clone();
+    wiring
+        .add_wire(wire)
+        .map_err(|error| format!("{error:?}"))?;
+    history
+        .execute_canvas(vec![], |scene| scene.wiring = wiring)
+        .map_err(|error| error.to_string())
+}
+
+pub fn add_net_label(history: &mut SchematicHistory, label: NetLabel) -> Result<(), String> {
+    let mut wiring = history.scene().wiring.clone();
+    wiring
+        .add_label(label)
+        .map_err(|error| format!("{error:?}"))?;
+    history
+        .execute_canvas(vec![], |scene| scene.wiring = wiring)
+        .map_err(|error| error.to_string())
+}
+
+pub fn mark_no_connect(
+    history: &mut SchematicHistory,
+    component: ComponentId,
+    pin: neocicu_model::PinId,
+) -> Result<(), String> {
+    let mut wiring = history.scene().wiring.clone();
+    wiring
+        .mark_no_connect(component, pin)
+        .map_err(|error| format!("{error:?}"))?;
+    history
+        .execute_canvas(vec![], |scene| scene.wiring = wiring)
+        .map_err(|error| error.to_string())
+}
+
+pub fn annotate_missing_references(history: &mut SchematicHistory) -> Result<usize, String> {
+    let mut updated = history.model().clone();
+    crate::annotation::annotate_missing(&mut updated).map_err(|error| format!("{error:?}"))?;
+    let commands = history
+        .model()
+        .components
+        .iter()
+        .zip(&updated.components)
+        .filter(|(before, after)| before.reference != after.reference)
+        .map(|(before, after)| Command::SetReference {
+            id: before.id.clone(),
+            reference: after.reference.clone(),
+        })
+        .collect::<Vec<_>>();
+    let count = commands.len();
+    if count > 0 {
+        history
+            .execute_canvas(commands, |_| {})
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(count)
+}
+
+/// Build a deterministic orthogonal route between two component pins.
+pub fn route_between_pins(
+    id: impl Into<String>,
+    start: (ComponentId, neocicu_model::PinId, Point),
+    end: (ComponentId, neocicu_model::PinId, Point),
+) -> WirePath {
+    let (start_component, start_pin, a) = start;
+    let (end_component, end_pin, b) = end;
+    let mut vertices = vec![a];
+    if a.x != b.x && a.y != b.y {
+        vertices.push(Point::new(b.x, a.y));
+    }
+    vertices.push(b);
+    WirePath {
+        id: id.into(),
+        start: WireNode::Pin {
+            component: start_component,
+            pin: start_pin,
+        },
+        end: WireNode::Pin {
+            component: end_component,
+            pin: end_pin,
+        },
+        vertices,
+    }
 }
 
 /// Delete selected components. Empty selection is a no-op error-free.
@@ -249,9 +411,13 @@ pub fn paste(
     let plan = clip.paste_plan(history.model(), insert_at, offset, grid);
     let new_ids = plan.new_ids.clone();
     let inserts = plan.scene_inserts.clone();
+    let symbol_inserts = plan.symbol_inserts.clone();
     history.execute_canvas(plan.commands, |scene| {
         for (id, placement) in inserts {
             scene.insert(id, placement);
+        }
+        for (id, symbol) in symbol_inserts {
+            scene.set_symbol(id, symbol);
         }
     })?;
     Ok(new_ids)
