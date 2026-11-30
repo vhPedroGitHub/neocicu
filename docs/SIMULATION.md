@@ -240,9 +240,25 @@ including the acceptance criterion “real-time feasible.”
 - **AC** — small-signal sweep, Bode, stability margins.
 - **Noise** — thermal + flicker + shot, noise figure, input-referred.
 - **Monte-Carlo / tolerance / worst-case corners / mismatch / yield.**
-- **Mixed-signal** — 4-state event-driven digital + analog; timing checks.
+- **Mixed-signal** — digital/analog coupling.
 - **MCU co-sim** — firmware in lockstep; ADC/DAC timing; interrupts.
 - **SPICE-compatible** — read `.model`/`.subckt`, SPICE3/XSPICE, ngspice/Xyce.
+
+## Digital timing checks
+
+The four-state event kernel can report setup and hold violations for a pair
+of resolved nets. Register a `TimingCheck` before the first run. The check
+uses integer picoseconds, and a zero window disables its constraint. Only
+a resolved `0` to `1` transition triggers a clock edge. Any change in the
+resolved data value is a transition, including transitions to or from `X`
+and `Z`.
+
+A transition exactly one setup or hold window away passes. Data changed in
+the same batch as a rising edge violates both positive windows. For separate
+batches, hold is measured from the most recent rising edge that precedes the
+data batch, including earlier deltas at the same physical time. Violations
+identify the data and clock nets and leave their values intact. History is
+retained between calls to `run_until`.
 
 ## Planned real-time capabilities
 

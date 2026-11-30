@@ -9,6 +9,132 @@ fn d(id: u32, net: u32, value: Logic, strength: Strength) -> DriverSpec {
 }
 
 #[test]
+fn setup_and_hold_use_resolved_transitions_and_open_boundaries() {
+    use Logic::*;
+    let data = DigitalNetId(0);
+    let clock = DigitalNetId(1);
+    let mut kernel = DigitalKernel::new(
+        [data, clock],
+        vec![
+            d(0, 0, Zero, Strength::Strong),
+            d(1, 1, Zero, Strength::Strong),
+        ],
+        vec![],
+    )
+    .unwrap();
+    kernel
+        .add_timing_check(TimingCheck {
+            data,
+            clock,
+            setup_ps: 3,
+            hold_ps: 3,
+        })
+        .unwrap();
+    for (time_ps, order, driver, value) in [
+        (8, 0, 0, One),
+        (10, 0, 1, One),
+        (11, 0, 0, Zero),
+        (13, 0, 0, One),
+        (14, 0, 1, Zero),
+        (16, 0, 1, One),
+        (19, 0, 1, Zero),
+        (20, 0, 1, One),
+        (20, 1, 0, Zero),
+        (21, 0, 0, Zero),
+        (23, 0, 1, X),
+        (24, 0, 1, One),
+        (25, 0, 0, One),
+    ] {
+        kernel
+            .schedule(Stimulus {
+                time_ps,
+                order,
+                driver: DriverId(driver),
+                drive: Drive::new(value, Strength::Strong),
+            })
+            .unwrap();
+    }
+    assert!(kernel.run_until(8).unwrap().diagnostics.is_empty());
+    let first = kernel.run_until(10).unwrap();
+    let rest = kernel.run_until(25).unwrap();
+    assert_eq!(
+        first
+            .diagnostics
+            .into_iter()
+            .chain(rest.diagnostics)
+            .map(|diagnostic| (diagnostic.stamp.time_ps, diagnostic.kind, diagnostic.net))
+            .collect::<Vec<_>>(),
+        [
+            (10, DiagnosticKind::SetupViolation { clock }, Some(data)),
+            (11, DiagnosticKind::HoldViolation { clock }, Some(data)),
+            (20, DiagnosticKind::HoldViolation { clock }, Some(data)),
+            (20, DiagnosticKind::SetupViolation { clock }, Some(data)),
+        ],
+    );
+}
+
+#[test]
+fn hold_observes_later_delta_at_the_same_physical_time() {
+    use Logic::*;
+    let data = DigitalNetId(0);
+    let clock = DigitalNetId(1);
+    let mut kernel = DigitalKernel::new(
+        [data, clock],
+        vec![
+            d(0, 0, Zero, Strength::Strong),
+            d(1, 1, Zero, Strength::Strong),
+        ],
+        vec![ProcessSpec {
+            id: ProcessId(0),
+            gate: Gate::Buf,
+            inputs: vec![clock],
+            output: DriverId(0),
+        }],
+    )
+    .unwrap();
+    kernel
+        .add_timing_check(TimingCheck {
+            data,
+            clock,
+            setup_ps: 0,
+            hold_ps: 1,
+        })
+        .unwrap();
+    kernel
+        .schedule(Stimulus {
+            time_ps: 5,
+            order: 0,
+            driver: DriverId(1),
+            drive: Drive::new(One, Strength::Strong),
+        })
+        .unwrap();
+    let report = kernel.run_until(5).unwrap();
+    assert_eq!(
+        report.diagnostics,
+        [Diagnostic {
+            kind: DiagnosticKind::HoldViolation { clock },
+            stamp: Stamp {
+                time_ps: 5,
+                delta: 1,
+            },
+            net: Some(data),
+            process: None,
+            drivers: vec![],
+        }],
+    );
+    assert_eq!(kernel.value(data).unwrap(), One);
+    assert_eq!(
+        kernel.add_timing_check(TimingCheck {
+            data,
+            clock,
+            setup_ps: 1,
+            hold_ps: 1,
+        }),
+        Err(DigitalError::TimingCheckAfterStart),
+    );
+}
+
+#[test]
 fn f1_f2_truth_table_fixtures() {
     use Logic::*;
     let values = [Zero, One, X, Z];

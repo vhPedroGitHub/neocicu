@@ -1,8 +1,8 @@
 //! Deterministic, zero-delay, four-state digital event kernel.
 //!
 //! Time is integer picoseconds. Logic inputs convert `Z` to `X` (and emit a
-//! diagnostic); resolution itself preserves `Z`. Delays, timing checks and
-//! analog coupling are intentionally not part of this kernel.
+//! diagnostic); resolution itself preserves `Z`. Optional timing monitors
+//! check resolved data transitions around a known rising clock edge.
 
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
@@ -142,11 +142,29 @@ pub struct Stimulus {
     pub drive: Drive,
 }
 
+/// Timing constraints for a resolved data net and a rising-edge clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimingCheck {
+    pub data: DigitalNetId,
+    pub clock: DigitalNetId,
+    pub setup_ps: u64,
+    pub hold_ps: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TimingMonitor {
+    check: TimingCheck,
+    last_data_change: Option<u64>,
+    last_clock_edge: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagnosticKind {
     Contention,
     ZInput,
     OscillationLimit,
+    SetupViolation { clock: DigitalNetId },
+    HoldViolation { clock: DigitalNetId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +221,8 @@ pub enum DigitalError {
     UnknownNet(DigitalNetId),
     #[error("unknown driver id {0:?}")]
     UnknownDriver(DriverId),
+    #[error("timing checks must be configured before the first run")]
+    TimingCheckAfterStart,
     #[error("driver {driver:?} has more than one owner")]
     MultipleDriverOwners { driver: DriverId },
     #[error("process {process:?} has an invalid input/output arity")]
@@ -228,6 +248,7 @@ pub struct DigitalKernel {
     process_owned_drivers: BTreeSet<DriverId>,
     dependents: BTreeMap<DigitalNetId, Vec<ProcessId>>,
     stimuli: BTreeMap<(u64, u32), Stimulus>,
+    timing_monitors: Vec<TimingMonitor>,
     now_ps: u64,
     limits: Limits,
     strict: bool,
@@ -308,6 +329,7 @@ impl DigitalKernel {
             process_owned_drivers: owners,
             dependents,
             stimuli: BTreeMap::new(),
+            timing_monitors: Vec::new(),
             now_ps: 0,
             limits: Limits::default(),
             strict: false,
@@ -344,6 +366,26 @@ impl DigitalKernel {
     }
     pub fn next_time_ps(&self) -> Option<u64> {
         self.stimuli.keys().next().map(|k| k.0)
+    }
+
+    /// Register a diagnostic-only check before the first run.
+    ///
+    /// A window of zero disables that constraint. A data transition exactly
+    /// at the positive window boundary is valid. Simultaneous resolved writes
+    /// are one batch, so a data change in the edge's batch violates both
+    /// positive windows.
+    pub fn add_timing_check(&mut self, check: TimingCheck) -> Result<(), DigitalError> {
+        if self.initialized {
+            return Err(DigitalError::TimingCheckAfterStart);
+        }
+        self.value(check.data)?;
+        self.value(check.clock)?;
+        self.timing_monitors.push(TimingMonitor {
+            check,
+            last_data_change: None,
+            last_clock_edge: None,
+        });
+        Ok(())
     }
 
     pub fn schedule(&mut self, event: Stimulus) -> Result<(), DigitalError> {
@@ -567,9 +609,12 @@ impl DigitalKernel {
                     self.drivers.get_mut(&driver).unwrap().1 =
                         Drive::new(Logic::X, Strength::Strong);
                 }
-                for net in &nets {
-                    self.nets.insert(*net, Logic::X);
-                }
+                let changed: Vec<_> = nets
+                    .iter()
+                    .copied()
+                    .filter(|net| self.nets.insert(*net, Logic::X) != Some(Logic::X))
+                    .collect();
+                self.check_timing(stamp, &changed, &[], diagnostics);
                 self.pending_ready.retain(|id| !cyclic.contains(id));
                 for net in &nets {
                     if let Some(ids) = self.dependents.get(net) {
@@ -661,6 +706,7 @@ impl DigitalKernel {
             .map(|set| set.iter().copied().collect())
             .unwrap_or_else(|| self.nets.keys().copied().collect());
         let mut changed = Vec::new();
+        let mut rising = Vec::new();
         for net in nets {
             let Some(value) = self.nets.get_mut(&net) else {
                 continue;
@@ -694,9 +740,65 @@ impl DigitalKernel {
             }
             if old != *value {
                 changed.push(net);
+                if !self.timing_monitors.is_empty() && old == Logic::Zero && *value == Logic::One {
+                    rising.push(net);
+                }
             }
         }
+        self.check_timing(stamp, &changed, &rising, diagnostics);
         changed
+    }
+
+    fn check_timing(
+        &mut self,
+        stamp: Stamp,
+        changed: &[DigitalNetId],
+        rising: &[DigitalNetId],
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let now = stamp.time_ps;
+        // Resolution visits nets in ID order, including the oscillation fallback.
+        for monitor in &mut self.timing_monitors {
+            let TimingCheck {
+                data,
+                clock,
+                setup_ps,
+                hold_ps,
+            } = monitor.check;
+            let clock_rises = rising.binary_search(&clock).is_ok();
+            if changed.binary_search(&data).is_ok() {
+                let edge = if clock_rises {
+                    Some(now)
+                } else {
+                    monitor.last_clock_edge
+                };
+                if edge.is_some_and(|edge| now - edge < hold_ps) {
+                    diagnostics.push(Diagnostic {
+                        kind: DiagnosticKind::HoldViolation { clock },
+                        stamp,
+                        net: Some(data),
+                        process: None,
+                        drivers: Vec::new(),
+                    });
+                }
+                monitor.last_data_change = Some(now);
+            }
+            if clock_rises {
+                if monitor
+                    .last_data_change
+                    .is_some_and(|change| now - change < setup_ps)
+                {
+                    diagnostics.push(Diagnostic {
+                        kind: DiagnosticKind::SetupViolation { clock },
+                        stamp,
+                        net: Some(data),
+                        process: None,
+                        drivers: Vec::new(),
+                    });
+                }
+                monitor.last_clock_edge = Some(now);
+            }
+        }
     }
 
     fn cyclic_processes(&self) -> BTreeSet<ProcessId> {

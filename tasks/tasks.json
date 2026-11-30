@@ -751,7 +751,7 @@
       "track": "sim",
       "agent": "core-sim",
       "priority": "P0",
-      "status": "todo",
+      "status": "in_progress",
       "deps": [
         "T-301"
       ],

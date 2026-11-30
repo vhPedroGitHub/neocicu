@@ -5,7 +5,8 @@ Generated from `tasks.json`. 77 tasks.
 ## Summary
 
 - ✅ done: 22
-- ⬜ todo: 55
+- ⬜ todo: 54
+- 🟦 in_progress: 1
 
 ## By phase
 
@@ -53,7 +54,7 @@ Generated from `tasks.json`. 77 tasks.
 - ⬜ todo **T-306** Noise + Monte-Carlo + tolerance + worst-case — _core-sim_ `P1` (deps: T-302, T-304)
 - ⬜ todo **T-307** Temperature + thermal coupling + drift + aging — _core-sim_ `P1` (deps: T-302)
 - ⬜ todo **T-308** Parasitics + ESR/ESL + PCB extract + EMI — _core-sim_ `P1` (deps: T-301, T-112)
-- ⬜ todo **T-309** Digital event-driven + timing + X/Z — _core-sim_ `P0` (deps: T-301)
+- 🟦 in_progress **T-309** Digital event-driven + timing + X/Z — _core-sim_ `P0` (deps: T-301)
 - ⬜ todo **T-310** Mixed-signal co-sim + real-time — _core-sim_ `P0` (deps: T-303, T-309)
 - ⬜ todo **T-311** Virtual meters + scopes + analyzers — _gui_ `P0` (deps: T-310, T-101)
 - ⬜ todo **T-312** SPICE compatibility — _core-sim_ `P1` (deps: T-301, T-302)
