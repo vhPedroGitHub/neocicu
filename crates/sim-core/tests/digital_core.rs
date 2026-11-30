@@ -9,6 +9,125 @@ fn d(id: u32, net: u32, value: Logic, strength: Strength) -> DriverSpec {
 }
 
 #[test]
+fn inertial_delay_filters_short_pulses_and_commits_at_the_deadline() {
+    use Logic::*;
+    let a = DigitalNetId(0);
+    let b = DigitalNetId(1);
+    let output = DigitalNetId(2);
+    let gate = ProcessId(0);
+    let mut kernel = DigitalKernel::new(
+        [a, b, output],
+        vec![
+            d(0, 0, Zero, Strength::Strong),
+            d(1, 1, Zero, Strength::Strong),
+            d(2, 2, Zero, Strength::Strong),
+        ],
+        vec![ProcessSpec {
+            id: gate,
+            gate: Gate::Or,
+            inputs: vec![a, b],
+            output: DriverId(2),
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        kernel.set_gate_delay(ProcessId(9), 5),
+        Err(DigitalError::UnknownProcess(ProcessId(9))),
+    );
+    kernel.set_gate_delay(gate, 5).unwrap();
+    for (time_ps, order, driver, value) in [
+        (1, 0, 0, One),
+        (3, 0, 0, Zero),
+        (8, 0, 0, One),
+        (9, 0, 1, One),
+        (13, 0, 0, Zero),
+        (13, 1, 1, Zero),
+    ] {
+        kernel
+            .schedule(Stimulus {
+                time_ps,
+                order,
+                driver: DriverId(driver),
+                drive: Drive::new(value, Strength::Strong),
+            })
+            .unwrap();
+    }
+    kernel.run_until(3).unwrap();
+    assert_eq!(kernel.next_time_ps(), Some(8));
+    let before = kernel.run_until(12).unwrap();
+    assert!(before.snapshots.iter().all(|s| s.nets[&output] == Zero));
+    assert_eq!(kernel.next_time_ps(), Some(13));
+    let edge = kernel.run_until(13).unwrap();
+    assert_eq!(
+        edge.snapshots[0],
+        Snapshot {
+            stamp: Stamp {
+                time_ps: 13,
+                delta: 0,
+            },
+            nets: [(a, Zero), (b, Zero), (output, One)].into(),
+        },
+    );
+    assert_eq!(kernel.next_time_ps(), Some(18));
+    assert_eq!(
+        kernel.set_gate_delay(gate, 0),
+        Err(DigitalError::GateDelayAfterStart)
+    );
+    let falling = kernel.run_until(18).unwrap();
+    assert_eq!(falling.snapshots.len(), 1);
+    assert_eq!(falling.snapshots[0].nets[&output], Zero);
+    assert_eq!(kernel.next_time_ps(), None);
+}
+
+#[test]
+fn delayed_feedback_resumes_after_a_delta_budget_yield() {
+    use Logic::*;
+    let a = DigitalNetId(0);
+    let b = DigitalNetId(1);
+    let delayed = ProcessId(0);
+    let mut kernel = DigitalKernel::new(
+        [a, b],
+        vec![
+            d(0, 0, Zero, Strength::Strong),
+            d(1, 1, Zero, Strength::Strong),
+        ],
+        vec![
+            ProcessSpec {
+                id: delayed,
+                gate: Gate::Not,
+                inputs: vec![b],
+                output: DriverId(0),
+            },
+            ProcessSpec {
+                id: ProcessId(1),
+                gate: Gate::Buf,
+                inputs: vec![a],
+                output: DriverId(1),
+            },
+        ],
+    )
+    .unwrap();
+    kernel.set_gate_delay(delayed, 2).unwrap();
+    kernel.set_limits(Limits {
+        max_delta_iterations: 1,
+    });
+    kernel.set_strict(true);
+
+    let first = kernel.run_until(2).unwrap();
+    assert_eq!(first.status, RunStatus::BudgetExhausted);
+    assert_eq!(kernel.value(a).unwrap(), One);
+    assert_eq!(kernel.value(b).unwrap(), One);
+    assert_eq!(kernel.next_time_ps(), None);
+    let resumed = kernel.run_until(3).unwrap();
+    assert_eq!(resumed.status, RunStatus::Complete);
+    assert_eq!(kernel.next_time_ps(), Some(4));
+    let falling = kernel.run_until(4).unwrap();
+    assert_eq!(falling.status, RunStatus::BudgetExhausted);
+    assert_eq!(kernel.value(a).unwrap(), Zero);
+    assert_eq!(kernel.value(b).unwrap(), Zero);
+}
+
+#[test]
 fn setup_and_hold_use_resolved_transitions_and_open_boundaries() {
     use Logic::*;
     let data = DigitalNetId(0);

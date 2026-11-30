@@ -1,4 +1,4 @@
-//! Deterministic, zero-delay, four-state digital event kernel.
+//! Deterministic four-state digital event kernel.
 //!
 //! Time is integer picoseconds. Logic inputs convert `Z` to `X` (and emit a
 //! diagnostic); resolution itself preserves `Z`. Optional timing monitors
@@ -158,6 +158,17 @@ struct TimingMonitor {
     last_clock_edge: Option<u64>,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct GateDelay {
+    delay_ps: u64,
+    pending: Option<(u64, Drive)>,
+}
+
+enum GateUpdate {
+    Immediate(DriverId, Drive),
+    Delayed(ProcessId, Option<(u64, Drive)>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagnosticKind {
     Contention,
@@ -221,6 +232,10 @@ pub enum DigitalError {
     UnknownNet(DigitalNetId),
     #[error("unknown driver id {0:?}")]
     UnknownDriver(DriverId),
+    #[error("unknown process id {0:?}")]
+    UnknownProcess(ProcessId),
+    #[error("gate delays must be configured before the first run")]
+    GateDelayAfterStart,
     #[error("timing checks must be configured before the first run")]
     TimingCheckAfterStart,
     #[error("driver {driver:?} has more than one owner")]
@@ -248,6 +263,8 @@ pub struct DigitalKernel {
     process_owned_drivers: BTreeSet<DriverId>,
     dependents: BTreeMap<DigitalNetId, Vec<ProcessId>>,
     stimuli: BTreeMap<(u64, u32), Stimulus>,
+    gate_delays: BTreeMap<ProcessId, GateDelay>,
+    delayed_events: BTreeSet<(u64, ProcessId)>,
     timing_monitors: Vec<TimingMonitor>,
     now_ps: u64,
     limits: Limits,
@@ -329,6 +346,8 @@ impl DigitalKernel {
             process_owned_drivers: owners,
             dependents,
             stimuli: BTreeMap::new(),
+            gate_delays: BTreeMap::new(),
+            delayed_events: BTreeSet::new(),
             timing_monitors: Vec::new(),
             now_ps: 0,
             limits: Limits::default(),
@@ -365,7 +384,44 @@ impl DigitalKernel {
             .ok_or(DigitalError::UnknownNet(net))
     }
     pub fn next_time_ps(&self) -> Option<u64> {
-        self.stimuli.keys().next().map(|k| k.0)
+        self.stimuli
+            .keys()
+            .next()
+            .map(|key| key.0)
+            .into_iter()
+            .chain(self.delayed_events.first().map(|key| key.0))
+            .min()
+    }
+
+    /// Set a gate's fixed inertial propagation delay before the first run.
+    ///
+    /// Zero selects delta-cycle propagation. With a positive delay, an
+    /// output candidate must persist until its scheduled delivery. An input
+    /// transition at the delivery timestamp is resolved in the same batch
+    /// as the pending output, before the gate is evaluated again.
+    pub fn set_gate_delay(
+        &mut self,
+        process: ProcessId,
+        delay_ps: u64,
+    ) -> Result<(), DigitalError> {
+        if self.initialized {
+            return Err(DigitalError::GateDelayAfterStart);
+        }
+        if !self.processes.contains_key(&process) {
+            return Err(DigitalError::UnknownProcess(process));
+        }
+        if delay_ps == 0 {
+            self.gate_delays.remove(&process);
+        } else {
+            self.gate_delays.insert(
+                process,
+                GateDelay {
+                    delay_ps,
+                    pending: None,
+                },
+            );
+        }
+        Ok(())
     }
 
     /// Register a diagnostic-only check before the first run.
@@ -430,34 +486,8 @@ impl DigitalKernel {
             self.pending_delta = 0;
             self.pending_ready.extend(self.processes.keys().copied());
             self.now_ps = 0;
-            let has_zero_time_stimuli = self
-                .stimuli
-                .first_key_value()
-                .is_some_and(|((time, _), _)| *time == 0);
-            let mut touched = BTreeSet::new();
-            if has_zero_time_stimuli {
-                let mut batch = Vec::new();
-                while self
-                    .stimuli
-                    .first_key_value()
-                    .is_some_and(|((time, _), _)| *time == 0)
-                {
-                    let key = *self.stimuli.first_key_value().unwrap().0;
-                    batch.push(self.stimuli.remove(&key).unwrap());
-                }
-                for event in batch {
-                    touched.insert(self.drivers[&event.driver].0);
-                    self.drivers.get_mut(&event.driver).unwrap().1 = event.drive;
-                    operations += 1;
-                }
-                self.resolve_nets(
-                    Stamp {
-                        time_ps: 0,
-                        delta: 0,
-                    },
-                    &mut diagnostics,
-                    Some(&touched),
-                );
+            if self.next_time_ps() == Some(0) {
+                self.commit_timestamp(0, &mut diagnostics, &mut operations);
             }
             snapshots.push(self.snapshot(Stamp {
                 time_ps: 0,
@@ -498,35 +528,12 @@ impl DigitalKernel {
             }
         }
 
-        while let Some((&(time, _), _)) = self.stimuli.first_key_value() {
+        while let Some(time) = self.next_time_ps() {
             if time > until_ps {
                 break;
             }
             self.now_ps = time;
-            let mut batch = Vec::new();
-            while self
-                .stimuli
-                .first_key_value()
-                .is_some_and(|((t, _), _)| *t == time)
-            {
-                let key = *self.stimuli.first_key_value().unwrap().0;
-                batch.push(self.stimuli.remove(&key).unwrap());
-            }
-            // Simultaneous external writes commit atomically before resolution.
-            let mut touched = BTreeSet::new();
-            for event in batch {
-                touched.insert(self.drivers[&event.driver].0);
-                self.drivers.get_mut(&event.driver).unwrap().1 = event.drive;
-                operations += 1;
-            }
-            let changed = self.resolve_nets(
-                Stamp {
-                    time_ps: time,
-                    delta: 0,
-                },
-                &mut diagnostics,
-                Some(&touched),
-            );
+            let changed = self.commit_timestamp(time, &mut diagnostics, &mut operations);
             snapshots.push(self.snapshot(Stamp {
                 time_ps: time,
                 delta: 0,
@@ -556,6 +563,54 @@ impl DigitalKernel {
         }
         self.now_ps = until_ps;
         Ok(self.report(snapshots, diagnostics, operations, RunStatus::Complete))
+    }
+
+    fn commit_timestamp(
+        &mut self,
+        time: u64,
+        diagnostics: &mut Vec<Diagnostic>,
+        operations: &mut u64,
+    ) -> Vec<DigitalNetId> {
+        // External writes and due gate outputs commit before resolving any net.
+        let mut touched = BTreeSet::new();
+        while let Some(&(event_time, order)) = self.stimuli.keys().next() {
+            if event_time != time {
+                break;
+            }
+            let event = self.stimuli.remove(&(event_time, order)).unwrap();
+            let (net, drive) = self.drivers.get_mut(&event.driver).unwrap();
+            touched.insert(*net);
+            *drive = event.drive;
+            *operations += 1;
+        }
+        while let Some(&(event_time, process)) = self.delayed_events.first() {
+            if event_time != time {
+                break;
+            }
+            self.delayed_events.pop_first();
+            let (_, pending_drive) = self
+                .gate_delays
+                .get_mut(&process)
+                .unwrap()
+                .pending
+                .take()
+                .unwrap();
+            let (net, drive) = self
+                .drivers
+                .get_mut(&self.processes[&process].output)
+                .unwrap();
+            touched.insert(*net);
+            *drive = pending_drive;
+            *operations += 1;
+        }
+        self.resolve_nets(
+            Stamp {
+                time_ps: time,
+                delta: 0,
+            },
+            diagnostics,
+            Some(&touched),
+        )
     }
 
     fn report(
@@ -636,17 +691,13 @@ impl DigitalKernel {
                 }
                 return Ok(RunStatus::BudgetExhausted);
             }
-            self.pending_delta = self
-                .pending_delta
-                .checked_add(1)
-                .ok_or(DigitalError::TimeOverflow)?;
             let stamp = Stamp {
                 time_ps: time,
                 delta: self.pending_delta,
-            };
-            let wave = std::mem::take(&mut self.pending_ready);
+            }
+            .next_delta()?;
             let mut updates = Vec::new();
-            for id in wave {
+            for &id in &self.pending_ready {
                 if frozen.contains(&id) {
                     continue;
                 }
@@ -663,16 +714,45 @@ impl DigitalKernel {
                         });
                     }
                 }
-                updates.push((
-                    p.output,
-                    Drive::new(eval(p.gate, &values), Strength::Strong),
-                ));
+                let drive = Drive::new(eval(p.gate, &values), Strength::Strong);
+                if let Some(delay) = self.gate_delays.get(&id) {
+                    if !delay.pending.is_some_and(|(_, pending)| pending == drive) {
+                        let pending = if self.drivers[&p.output].1 == drive {
+                            None
+                        } else {
+                            let deadline = time
+                                .checked_add(delay.delay_ps)
+                                .ok_or(DigitalError::TimeOverflow)?;
+                            Some((deadline, drive))
+                        };
+                        updates.push(GateUpdate::Delayed(id, pending));
+                    }
+                } else {
+                    updates.push(GateUpdate::Immediate(p.output, drive));
+                }
                 *operations += 1;
             }
+            self.pending_delta = stamp.delta;
+            self.pending_ready.clear();
             let mut touched = BTreeSet::new();
-            for (driver, drive) in updates {
-                touched.insert(self.drivers[&driver].0);
-                self.drivers.get_mut(&driver).unwrap().1 = drive;
+            for update in updates {
+                match update {
+                    GateUpdate::Immediate(driver, drive) => {
+                        let (net, current) = self.drivers.get_mut(&driver).unwrap();
+                        touched.insert(*net);
+                        *current = drive;
+                    }
+                    GateUpdate::Delayed(process, pending) => {
+                        let delay = self.gate_delays.get_mut(&process).unwrap();
+                        if let Some((deadline, _)) = delay.pending {
+                            self.delayed_events.remove(&(deadline, process));
+                        }
+                        delay.pending = pending;
+                        if let Some((deadline, _)) = pending {
+                            self.delayed_events.insert((deadline, process));
+                        }
+                    }
+                }
             }
             let changed = self.resolve_nets(stamp, diagnostics, Some(&touched));
             snapshots.push(self.snapshot(stamp));
@@ -808,7 +888,9 @@ impl DigitalKernel {
             for input in &p.inputs {
                 if let Some((_, _)) = self.drivers.get(&p.output) {
                     for q in self.processes.values() {
-                        if self.drivers[&q.output].0 == *input {
+                        if !self.gate_delays.contains_key(&q.id)
+                            && self.drivers[&q.output].0 == *input
+                        {
                             graph.entry(p.id).or_default().insert(q.id);
                         }
                     }

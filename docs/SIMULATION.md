@@ -244,7 +244,18 @@ including the acceptance criterion “real-time feasible.”
 - **MCU co-sim** — firmware in lockstep; ADC/DAC timing; interrupts.
 - **SPICE-compatible** — read `.model`/`.subckt`, SPICE3/XSPICE, ngspice/Xyce.
 
-## Digital timing checks
+## Digital simulation
+
+The event kernel resolves multiple drivers on a net by strength while
+preserving the four logic states. Conflicting active drivers of equal
+strength produce `X`, and an undriven net resolves to `Z`.
+
+Configure a gate's propagation delay with `set_gate_delay` before the first
+run. A zero delay updates the output in the next delta at the same physical
+time. A positive delay is inertial: if the gate's candidate output changes
+before the pending event becomes due, the pending transition is replaced or
+cancelled. A pulse exactly as wide as the delay propagates. Due gate events
+and external stimuli at the same time are resolved as one batch.
 
 The four-state event kernel can report setup and hold violations for a pair
 of resolved nets. Register a `TimingCheck` before the first run. The check
@@ -259,6 +270,14 @@ batches, hold is measured from the most recent rising edge that precedes the
 data batch, including earlier deltas at the same physical time. Violations
 identify the data and clock nets and leave their values intact. History is
 retained between calls to `run_until`.
+
+`digital_bridge::InputThresholds` converts sampled voltages to logic values
+for digital stimuli. Voltages between the configured thresholds and invalid
+samples become `X`. `digital_bridge::OutputLevels` converts a resolved net
+value to a configured voltage, an unknown output, or a high-impedance
+output. An external scheduler supplies sampling times, output impedance, and
+analog solver integration. Coordinated analog and digital stepping is tracked
+in T-310.
 
 ## Planned real-time capabilities
 

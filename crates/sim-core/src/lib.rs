@@ -8,6 +8,7 @@
 pub mod dc;
 #[path = "digital/lib.rs"]
 pub mod digital;
+pub mod digital_bridge;
 pub mod nonlinear;
 pub mod transient;
 
