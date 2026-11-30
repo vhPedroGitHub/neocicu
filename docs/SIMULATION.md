@@ -81,8 +81,11 @@ fallback. Nonlinear model cards are supplied as explicit typed SI structs in
 the binding; non-empty component parameter lists for those devices are rejected
 to avoid silently ignoring model metadata.
 
-Diode parameters (`Is`, `N`) and BJT parameters (`Is`, `Bf`, `Br`, `Nf`, `Nr`)
-are required explicit inputs. BJT currents are positive into collector, base,
+Diode parameters `Is` and `N`, plus nonnegative series resistance `Rs`, and
+BJT parameters (`Is`, `Bf`, `Br`, `Nf`, `Nr`) are required explicit
+inputs. A diode with nonzero `Rs` solves the internal junction voltage by a
+bracketed scalar solve and stamps the resulting differential conductance.
+BJT currents are positive into collector, base,
 and emitter terminals; the PNP implementation transforms `Veb`/`Vcb` and
 inverts the NPN transport currents per T-302 Rev2.
 
@@ -108,7 +111,8 @@ coefficient `N`. The API excludes Parker–Skellern `B` and supports its classic
 `B=1` behavior only.
 
 The solver uses the fixed T-302 Rev2 nominal thermal voltage and deterministic
-dense scaled-pivot Newton iterations. Residual tests use `abstol + reltol *
+dense scaled-pivot Newton iterations. Bounded residual backtracking damps
+Newton updates against the staged equations. Residual tests use `abstol + reltol *
 max(|Iin|, |Iout|)` for KCL and the corresponding voltage scaling for source
 constraints; voltage and current updates must also satisfy their respective
 absolute-plus-relative criteria. PN-junction-aware step limits control diode
