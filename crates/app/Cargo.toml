@@ -15,7 +15,7 @@ neocicu-d3 = { path = "../d3" }
 tracing = "=0.1.41"
 
 # Native wgpu backends, system DPI, and AccessKit via eframe.
-eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wayland", "wgpu", "x11"] }
+eframe = { version = "=0.38.0", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wayland", "wgpu", "x11"] }
 egui_dock = { version = "=0.22.0", features = ["serde"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 
