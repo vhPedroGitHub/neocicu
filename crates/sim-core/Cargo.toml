@@ -10,7 +10,7 @@ rust-version.workspace = true
 [dependencies]
 neocicu-model = { path = "../model" }
 thiserror.workspace = true
-wgpu = "=30.0.2"
+wgpu = "=31.0.1"
 
 [dev-dependencies]
 serde_json.workspace = true
